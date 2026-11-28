@@ -52,6 +52,7 @@
  * VideoStreamFrameReadyFn onFrameReadyCb  - optional frame-flip notification callback
  * any onFrameReadyUd                      - caller context forwarded to onFrameReadyCb
  * thread decodeThread                     - dedicated background decode thread handle
+ * vthread gpuThread                       - per-video GPU lane for shader/fence handoff
  * pthread_mutex_t lock                    - guards playback clock, seek, and slot handoff
  * pthread_cond_t cond                     - wakes decode thread on play/seek/stop/release
  * bool threadRunning                      - true while decodeThread has been spawned
@@ -96,6 +97,7 @@ struct VideoStream {
     VideoStreamFrameReadyFn onFrameReadyCb;
     any onFrameReadyUd;
     thread decodeThread;
+    vthread gpuThread;
     pthread_mutex_t lock;
     pthread_cond_t cond;
     bool threadRunning;

@@ -13,6 +13,7 @@
 
 #include "vex.h"
 #include "decode/video_decoder.h"
+#include "core/vthread.h"
 
 ;;CLASSNAME("VideoStream")
 
@@ -201,5 +202,10 @@ f32 VideoStream_progress(const VideoStream *s);
 VideoStreamInfo VideoStream_streamInfo(const VideoStream *s);
 ;;GETTER
 u64 VideoStream_fastForwardFrames(const VideoStream *s);
+
+;;GETTER
+vthread VideoStream_vthread(const VideoStream *s);
+;;GETTER
+u64 VideoStream_fenceValue(const VideoStream *s);
 
 #endif

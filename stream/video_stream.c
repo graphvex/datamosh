@@ -1587,10 +1587,28 @@ VideoStream *VideoStream_0()
 }
 
 ;;DECONSTRUCT
+;;GETTER
+static vthread VideoStream_gpuThreadRaw(const VideoStream *s)
+{
+    return (*s).gpuThread;
+}
+
+;;SETTER
+static fn VideoStream_setGpuThread(VideoStream *s, vthread vt)
+{
+    (*s).gpuThread = vt;
+}
+
 fn VideoStream_destroy(VideoStream *s)
 {
     if (!s)
         return;
+
+    vthread oldVt = VideoStream_gpuThreadRaw(s);
+    if (oldVt) {
+        VideoStream_setGpuThread(s, nullptr);
+        vthread_destroy(oldVt);
+    }
 
     videoStreamStopThread(s);
 
@@ -2132,4 +2150,26 @@ u64 VideoStream_fastForwardFrames(const VideoStream *s)
     u64 ff = VideoStream_ffFramesField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
     return ff;
+}
+
+;;GETTER
+vthread VideoStream_vthread(const VideoStream *s)
+{
+    if (!s)
+        return nullptr;
+
+    return VideoStream_gpuThreadRaw(s);
+}
+
+;;GETTER
+u64 VideoStream_fenceValue(const VideoStream *s)
+{
+    if (!s)
+        return 0u;
+
+    vthread vt = VideoStream_gpuThreadRaw(s);
+    if (!vt)
+        return 0u;
+
+    return vthread_fenceValue(vt);
 }
