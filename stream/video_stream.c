@@ -946,28 +946,11 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
         return true;
     }
 
-    if (a0) {
-        MediaArena_destroy(a0);
-        VideoStream_setArenaSlot(s, 0u, nullptr);
-    }
-    if (a1) {
-        MediaArena_destroy(a1);
-        VideoStream_setArenaSlot(s, 1u, nullptr);
-    }
-    if (aStage) {
-        MediaArena_destroy(aStage);
-        VideoStream_setStagingArenaField(s, nullptr);
-    }
-    if (pool) {
-        MediaPool_destroy(pool);
-        VideoStream_setPoolField(s, nullptr);
-    }
-
     MediaPool *nextPool = MediaPool(wantCap);
     if (!nextPool)
         return false;
 
-    bytes sliceCap = MediaPool_capacityBytes(nextPool) / 3u;
+    bytes sliceCap = (MediaPool_capacityBytes(nextPool) / 3u) & ~(bytes) (MEDIA_POOL_ALIGN - 1u);
     MediaArena *nextA0 = MediaArena(nextPool, sliceCap);
     MediaArena *nextA1 = MediaArena(nextPool, sliceCap);
     MediaArena *nextStage = MediaArena(nextPool, sliceCap);
@@ -978,6 +961,26 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
         MediaPool_destroy(nextPool);
         return false;
     }
+
+    MediaFrame emptyFrame;
+    memset(&emptyFrame, 0, sizeof(MediaFrame));
+    for (u32 i = 0u; i < VIDEO_STREAM_SLOT_COUNT; i++)
+        VideoStream_setMediaSlotField(s, i, emptyFrame);
+
+    VideoStream_setStagedMediaField(s, emptyFrame);
+    VideoStream_setHasFrameField(s, false);
+
+    if (a0)
+        MediaArena_destroy(a0);
+
+    if (a1)
+        MediaArena_destroy(a1);
+
+    if (aStage)
+        MediaArena_destroy(aStage);
+
+    if (pool)
+        MediaPool_destroy(pool);
 
     VideoStream_setPoolField(s, nextPool);
     VideoStream_setArenaSlot(s, 0u, nextA0);
@@ -1015,7 +1018,7 @@ static bool streamUploadSlotLocked(VideoStream *s, u32 slot)
         return false;
 
     MediaFrame frame = VideoStream_mediaSlotField(s, slot);
-    if (!MediaFrame_isValid(&frame))
+    if (!MediaFrame_isValid(&frame) || !MediaPool_contains(VideoStream_poolField(s), frame.data))
         return false;
 
     u64 seq = VideoStream_slotSeqField(s, slot);
@@ -1557,7 +1560,9 @@ VideoStream *VideoStream_0()
 
     memset(s, 0, sizeof(VideoStream));
     MediaPool *pool = MediaPool(VIDEO_STREAM_POOL_BYTES);
-    bytes sliceCap = pool ? (MediaPool_capacityBytes(pool) / 3u) : 0u;
+    bytes sliceCap = pool
+        ? ((MediaPool_capacityBytes(pool) / 3u) & ~(bytes) (MEDIA_POOL_ALIGN - 1u))
+        : 0u;
     MediaArena *a0 = pool ? MediaArena(pool, sliceCap) : nullptr;
     MediaArena *a1 = pool ? MediaArena(pool, sliceCap) : nullptr;
     MediaArena *aStage = pool ? MediaArena(pool, sliceCap) : nullptr;
@@ -1669,6 +1674,8 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
     VideoStreamInfo info = VideoDecoder_streamInfo(decoder);
     if (!streamEnsureMediaCapacity(s, info.format, info.width, info.height)) {
         VideoDecoder_destroy(decoder);
+        if (VideoStream_decoderField(s))
+            (discard) videoStreamStartThread(s);
         return false;
     }
 
