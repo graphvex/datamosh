@@ -192,8 +192,17 @@ static fn testMediaPoolAndDecoder()
     assert(missingFile == nullptr);
 }
 
+static u32 s_frameReadyNotifications = 0u;
+
+static fn onTestFrameReady(any ud)
+{
+    (discard) ud;
+    __atomic_add_fetch(&s_frameReadyNotifications, 1u, __ATOMIC_RELAXED);
+}
+
 static fn testVideoStreamAndFastForward()
 {
+    __atomic_store_n(&s_frameReadyNotifications, 0u, __ATOMIC_RELAXED);
     ImagePool *imgPool = ImagePool(4u * 1024u * 1024u);
     assert(imgPool != nullptr);
     Graphics *g = Graphics(imgPool);
@@ -203,18 +212,18 @@ static fn testVideoStreamAndFastForward()
 
     VideoStream *stream = VideoStream();
     assert(stream != nullptr);
+    VideoStream_setOnFrameReady(stream, onTestFrameReady, nullptr);
     VideoStream_bindGraphics(stream, g, uploadArena);
     assert(VideoStream_openSynthetic(stream, 64u, 32u, 30u, 90u));
     assert(VideoStream_hasFrame(stream));
     assert(!VideoStream_isUsingBacking(stream));
 
     u64 seq0 = 0u;
-    const Image *img0 = VideoStream_acquireImage(stream, &seq0);
-    assert(img0 != nullptr);
-    assert(Image_isGraphics(img0));
-    assert(Image_width(img0) == 64u && Image_height(img0) == 32u);
+    const Image *held = VideoStream_swapImage(stream, nullptr, &seq0);
+    assert(held != nullptr);
+    assert(Image_isGraphics(held));
+    assert(Image_width(held) == 64u && Image_height(held) == 32u);
     assert(seq0 >= 1u);
-    VideoStream_releaseImage(stream, img0);
 
     assert(VideoStream_seekUs(stream, 400000ULL));
     for (u32 wait = 0u; wait < 40u; wait++) {
@@ -225,11 +234,10 @@ static fn testVideoStreamAndFastForward()
     }
     assert(VideoStream_fastForwardFrames(stream) > 0u);
 
-    u64 seqFf = 0u;
-    const Image *imgFf = VideoStream_acquireImage(stream, &seqFf);
-    assert(imgFf != nullptr);
+    u64 seqFf = seq0;
+    held = VideoStream_swapImage(stream, held, &seqFf);
+    assert(held != nullptr);
     assert(seqFf > seq0);
-    VideoStream_releaseImage(stream, imgFf);
 
     assert(VideoStream_seekUs(stream, 0u));
     for (u32 wait = 0u; wait < 40u; wait++) {
@@ -238,21 +246,34 @@ static fn testVideoStreamAndFastForward()
 
         sleepMs(5u);
     }
-    assert(VideoStream_frontSeq(stream) > seqFf);
+    u64 seqZero = seqFf;
+    held = VideoStream_swapImage(stream, held, &seqZero);
+    assert(held != nullptr && seqZero > seqFf);
 
+    u32 notifBefore = __atomic_load_n(&s_frameReadyNotifications, __ATOMIC_RELAXED);
     VideoStream_play(stream);
     assert(VideoStream_isPlaying(stream));
-    u64 seqBeforePlay = VideoStream_frontSeq(stream);
+    u64 seqCur = seqZero;
+    u32 swaps = 0u;
     for (u32 wait = 0u; wait < 50u; wait++) {
-        if (VideoStream_frontSeq(stream) > seqBeforePlay)
-            break;
-
-        sleepMs(10u);
+        u64 nextSeq = seqCur;
+        const Image *nextImg = VideoStream_swapImage(stream, held, &nextSeq);
+        if (nextImg && nextSeq != seqCur) {
+            held = nextImg;
+            seqCur = nextSeq;
+            swaps++;
+            if (swaps >= 4u)
+                break;
+        }
+        sleepMs(5u);
     }
-    assert(VideoStream_frontSeq(stream) > seqBeforePlay);
+    assert(swaps >= 4u);
+    assert(__atomic_load_n(&s_frameReadyNotifications, __ATOMIC_RELAXED) > notifBefore);
     VideoStream_pause(stream);
     assert(!VideoStream_isPlaying(stream));
 
+    VideoStream_releaseImage(stream, held);
+    VideoStream_setOnFrameReady(stream, nullptr, nullptr);
     VideoStream_destroy(stream);
     ImageArena_destroy(uploadArena);
     Graphics_destroy(g);
