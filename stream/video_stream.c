@@ -15,15 +15,18 @@
  * ============================================================================
  * DEFINITION: VideoStream (datamosh/stream/video_stream.c)
  * ============================================================================
- * Dedicated per-video background decode, real-time playback pacing, and
- * coalesced fast-forward scrub stream owned by datamosh. Runs off the UI/Frame
- * thread so window rendering never stalls on decoding or seeking.
+ * Dedicated per-video background decode, anchored real-time playback pacing,
+ * 1-frame look-ahead pre-decoding, and coalesced fast-forward scrub stream
+ * owned by datamosh. Runs off the UI/Frame thread so window rendering never
+ * stalls on decoding or seeking, and notifies the host window on exact-PTS
+ * frame flips to eliminate polling beat judder.
  *
  * When bound to a direct-surface Graphics context and a backing-capable
  * VideoDecoder (such as Apple AVFoundation IOSurface + Metal), decoded frames
  * flow directly into double-buffered GraphicsBackingImage slots with zero CPU
  * pixel copies. Synthetic and software streams fall back cleanly to isolated
- * double-buffered MediaArenas inside MediaPool with on-demand upload to the
+ * MediaArenas inside MediaPool (2 published + 1 private decode-ahead staging
+ * arena swapped by pointer with zero memcpy) with on-demand upload to the
  * bound ImageArena. Both paths expose universal Image currency to consumers.
  * ============================================================================
  */
@@ -37,25 +40,29 @@
  *
  * --CONSTANTS----------------------------
  * private  const u32   VIDEO_STREAM_SLOT_COUNT         strict double-buffer count (2)
- * private  const bytes VIDEO_STREAM_POOL_BYTES         initial MediaPool size (4 MiB)
+ * private  const bytes VIDEO_STREAM_POOL_BYTES         initial MediaPool size (6 MiB)
  * private  const u32   VIDEO_STREAM_CATCHUP_LIMIT      max catchup frames per tick (8)
  * private  const u64   VIDEO_STREAM_FF_WINDOW_US       fast-forward scrub window (1.5s)
  * private  const u32   VIDEO_STREAM_FF_MAX_FRAMES      max fast-forward burst frames (48)
  * private  const u64   VIDEO_STREAM_JOIN_TIMEOUT_US    bounded shutdown wait (2s)
+ * private  const u64   VIDEO_STREAM_MAX_SLEEP_US       max single timedwait slice (50ms)
+ * private  const u64   VIDEO_STREAM_FLIP_EARLY_US      exact-PTS early flip window (0.5ms)
  *
  * --CONSTRUCTORS-------------------------
  * public   VideoStream_0                               allocates stream + MediaPool
  *
  * --FUNCTIONS----------------------------
  * public   VideoStream_destroy                         bounded stop + full resource release
+ * public   VideoStream_setOnFrameReady                 registers frame-flip wake callback
  * public   VideoStream_bindGraphics                    binds Graphics + fallback ImageArena
  * public   VideoStream_openDecoder/openFile/Synthetic  installs decoder + starts thread
  * public   VideoStream_play/pause/togglePlay/seekUs    transport + coalesced scrub controls
+ * public   VideoStream_swapImage                       atomic unpin-prev + pin-newest swap
  * public   VideoStream_tryAcquireImage/acquireImage    pins newest universal Image slot
  * public   VideoStream_releaseImage                    unpins slot for background recycling
  * public   VideoStream_acquireMediaFrame               acquires CPU MediaFrame descriptor
- * private  videoStreamDecodeLoop                       dedicated real-time decode thread
- * private  videoStreamFastForward                      sequential scrub decode burst
+ * private  videoStreamDecodeLoop                       look-ahead exact-PTS decode thread
+ * private  streamFastForward                           sequential scrub decode burst
  *
  * --GETTERS------------------------------
  * public   VideoStream_isPlaying/isUsingBacking        active state queries
@@ -103,6 +110,24 @@ static fn VideoStream_setArenaSlot(VideoStream *s, u32 slot, MediaArena *a)
         return;
 
     (*s).mediaArenas[slot] = a;
+}
+
+;;GETTER
+static MediaArena *VideoStream_stagingArenaField(const VideoStream *s)
+{
+    if (!s)
+        return nullptr;
+
+    return (*s).stagingArena;
+}
+
+;;SETTER
+static fn VideoStream_setStagingArenaField(VideoStream *s, MediaArena *a)
+{
+    if (!s)
+        return;
+
+    (*s).stagingArena = a;
 }
 
 ;;GETTER
@@ -254,6 +279,98 @@ static fn VideoStream_setMediaSlotField(VideoStream *s, u32 slot, MediaFrame f)
 }
 
 ;;GETTER
+static GraphicsBackingImage *VideoStream_stagedBackingMut(VideoStream *s)
+{
+    if (!s)
+        return nullptr;
+
+    return &(*s).stagedBacking;
+}
+
+;;SETTER
+static fn VideoStream_setStagedBackingField(VideoStream *s, GraphicsBackingImage img)
+{
+    if (!s)
+        return;
+
+    (*s).stagedBacking = img;
+}
+
+;;GETTER
+static MediaFrame VideoStream_stagedMediaField(const VideoStream *s)
+{
+    MediaFrame empty;
+    memset(&empty, 0, sizeof(MediaFrame));
+    if (!s)
+        return empty;
+
+    return (*s).stagedMedia;
+}
+
+;;SETTER
+static fn VideoStream_setStagedMediaField(VideoStream *s, MediaFrame f)
+{
+    if (!s)
+        return;
+
+    (*s).stagedMedia = f;
+}
+
+;;GETTER
+static u64 VideoStream_stagedPtsField(const VideoStream *s)
+{
+    if (!s)
+        return 0u;
+
+    return (*s).stagedPtsUs;
+}
+
+;;SETTER
+static fn VideoStream_setStagedPtsField(VideoStream *s, u64 ptsUs)
+{
+    if (!s)
+        return;
+
+    (*s).stagedPtsUs = ptsUs;
+}
+
+;;GETTER
+static bool VideoStream_hasStagedField(const VideoStream *s)
+{
+    if (!s)
+        return false;
+
+    return (*s).hasStaged;
+}
+
+;;SETTER
+static fn VideoStream_setHasStagedField(VideoStream *s, bool v)
+{
+    if (!s)
+        return;
+
+    (*s).hasStaged = v;
+}
+
+;;GETTER
+static bool VideoStream_stagedIsBackingField(const VideoStream *s)
+{
+    if (!s)
+        return false;
+
+    return (*s).stagedIsBacking;
+}
+
+;;SETTER
+static fn VideoStream_setStagedIsBackingField(VideoStream *s, bool v)
+{
+    if (!s)
+        return;
+
+    (*s).stagedIsBacking = v;
+}
+
+;;GETTER
 static bool VideoStream_slotIsBackingField(const VideoStream *s, u32 slot)
 {
     if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
@@ -398,6 +515,34 @@ static fn VideoStream_setUsingBackingField(VideoStream *s, bool v)
 }
 
 ;;GETTER
+static VideoStreamFrameReadyFn VideoStream_onFrameReadyCbField(const VideoStream *s)
+{
+    if (!s)
+        return nullptr;
+
+    return (*s).onFrameReadyCb;
+}
+
+;;GETTER
+static any VideoStream_onFrameReadyUdField(const VideoStream *s)
+{
+    if (!s)
+        return nullptr;
+
+    return (*s).onFrameReadyUd;
+}
+
+;;SETTER
+static fn VideoStream_setOnFrameReadyFields(VideoStream *s, VideoStreamFrameReadyFn cb, any ud)
+{
+    if (!s)
+        return;
+
+    (*s).onFrameReadyCb = cb;
+    (*s).onFrameReadyUd = ud;
+}
+
+;;GETTER
 static thread *VideoStream_threadPtr(VideoStream *s)
 {
     if (!s)
@@ -530,6 +675,34 @@ static fn VideoStream_setRateField(VideoStream *s, f32 rate)
         return;
 
     (*s).rate = rate;
+}
+
+;;GETTER
+static u64 VideoStream_anchorWallField(const VideoStream *s)
+{
+    if (!s)
+        return 0u;
+
+    return (*s).clockAnchorWallUs;
+}
+
+;;GETTER
+static u64 VideoStream_anchorPtsField(const VideoStream *s)
+{
+    if (!s)
+        return 0u;
+
+    return (*s).clockAnchorPtsUs;
+}
+
+;;SETTER
+static fn VideoStream_setAnchorFields(VideoStream *s, u64 wallUs, u64 ptsUs)
+{
+    if (!s)
+        return;
+
+    (*s).clockAnchorWallUs = wallUs;
+    (*s).clockAnchorPtsUs = ptsUs;
 }
 
 ;;GETTER
@@ -676,6 +849,26 @@ static u64 streamFrameStepUs(VideoStreamInfo info)
     return step;
 }
 
+static u64 streamLivePositionLocked(const VideoStream *s, u64 nowUs)
+{
+    if (!s)
+        return 0u;
+
+    if (!VideoStream_playingField(s))
+        return VideoStream_positionField(s);
+
+    u64 anchorWall = VideoStream_anchorWallField(s);
+    u64 anchorPts = VideoStream_anchorPtsField(s);
+    f32 rate = VideoStream_rateField(s);
+    u64 elapsedWall = nowUs >= anchorWall ? (nowUs - anchorWall) : 0u;
+    u64 posUs = anchorPts + (u64) ((d64) elapsedWall * (d64) rate);
+    u64 durUs = VideoStream_durationField(s);
+    if (durUs > 0u && posUs > durUs && !VideoStream_loopField(s))
+        posUs = durUs;
+
+    return posUs;
+}
+
 static bool streamCanUseBacking(const Graphics *g, const VideoDecoder *dec)
 {
     if (!g || !dec)
@@ -684,11 +877,29 @@ static bool streamCanUseBacking(const Graphics *g, const VideoDecoder *dec)
     return Graphics_supportsDirectSurface(g) && VideoDecoder_supportsBacking(dec);
 }
 
+static fn streamClearStaged(VideoStream *s)
+{
+    if (!s)
+        return;
+
+    GraphicsBackingImage *sb = VideoStream_stagedBackingMut(s);
+    if (sb && GraphicsBackingImage_isValid(sb))
+        GraphicsBackingImage_destroy(sb);
+
+    MediaFrame empty;
+    memset(&empty, 0, sizeof(MediaFrame));
+    VideoStream_setStagedMediaField(s, empty);
+    VideoStream_setStagedPtsField(s, 0u);
+    VideoStream_setStagedIsBackingField(s, false);
+    VideoStream_setHasStagedField(s, false);
+}
+
 static fn streamReleaseBackingSlots(VideoStream *s)
 {
     if (!s)
         return;
 
+    streamClearStaged(s);
     for (u32 i = 0u; i < VIDEO_STREAM_SLOT_COUNT; i++) {
         GraphicsBackingImage *b = VideoStream_backingSlotMut(s, i);
         if (b && GraphicsBackingImage_isValid(b))
@@ -720,16 +931,18 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
         return false;
 
     bytes needFrame = MediaPixelFormat_frameBytes(fmt, width, height, nullptr);
-    bytes wantCap = needFrame * 2u + 1024u * 1024u;
+    bytes wantCap = needFrame * 3u + 1024u * 1024u;
     if (wantCap < VIDEO_STREAM_POOL_BYTES)
         wantCap = VIDEO_STREAM_POOL_BYTES;
 
     MediaPool *pool = VideoStream_poolField(s);
     MediaArena *a0 = VideoStream_arenaSlot(s, 0u);
     MediaArena *a1 = VideoStream_arenaSlot(s, 1u);
-    if (pool && a0 && a1 &&
+    MediaArena *aStage = VideoStream_stagingArenaField(s);
+    if (pool && a0 && a1 && aStage &&
         MediaArena_capacityBytes(a0) >= needFrame &&
-        MediaArena_capacityBytes(a1) >= needFrame) {
+        MediaArena_capacityBytes(a1) >= needFrame &&
+        MediaArena_capacityBytes(aStage) >= needFrame) {
         return true;
     }
 
@@ -741,6 +954,10 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
         MediaArena_destroy(a1);
         VideoStream_setArenaSlot(s, 1u, nullptr);
     }
+    if (aStage) {
+        MediaArena_destroy(aStage);
+        VideoStream_setStagingArenaField(s, nullptr);
+    }
     if (pool) {
         MediaPool_destroy(pool);
         VideoStream_setPoolField(s, nullptr);
@@ -750,12 +967,14 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
     if (!nextPool)
         return false;
 
-    bytes halfCap = MediaPool_capacityBytes(nextPool) / 2u;
-    MediaArena *nextA0 = MediaArena(nextPool, halfCap);
-    MediaArena *nextA1 = MediaArena(nextPool, halfCap);
-    if (!nextA0 || !nextA1) {
+    bytes sliceCap = MediaPool_capacityBytes(nextPool) / 3u;
+    MediaArena *nextA0 = MediaArena(nextPool, sliceCap);
+    MediaArena *nextA1 = MediaArena(nextPool, sliceCap);
+    MediaArena *nextStage = MediaArena(nextPool, sliceCap);
+    if (!nextA0 || !nextA1 || !nextStage) {
         MediaArena_destroy(nextA0);
         MediaArena_destroy(nextA1);
+        MediaArena_destroy(nextStage);
         MediaPool_destroy(nextPool);
         return false;
     }
@@ -763,6 +982,7 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
     VideoStream_setPoolField(s, nextPool);
     VideoStream_setArenaSlot(s, 0u, nextA0);
     VideoStream_setArenaSlot(s, 1u, nextA1);
+    VideoStream_setStagingArenaField(s, nextStage);
     return true;
 }
 
@@ -866,22 +1086,27 @@ static bool streamUploadSlotLocked(VideoStream *s, u32 slot)
     return true;
 }
 
-static fn streamPublishBacking(VideoStream *s, u32 slot, GraphicsBackingImage backing, u64 ptsUs)
+static fn streamNotifyFrameReady(VideoStreamFrameReadyFn cb, any ud)
+{
+    if (cb)
+        cb(ud);
+}
+
+static bool streamPublishBacking(VideoStream *s, GraphicsBackingImage backing, u64 ptsUs)
 {
     if (!s || !GraphicsBackingImage_isValid(&backing))
-        return;
+        return false;
 
     GraphicsBackingImage stale = GraphicsBackingImage();
+    VideoStreamFrameReadyFn cb = nullptr;
+    any ud = nullptr;
+
     pthread_mutex_lock(VideoStream_lockPtr(s));
-    if (VideoStream_slotRefField(s, slot) > 0u) {
-        u32 alt = 1u - slot;
-        if (VideoStream_slotRefField(s, alt) == 0u) {
-            slot = alt;
-        } else {
-            pthread_mutex_unlock(VideoStream_lockPtr(s));
-            GraphicsBackingImage_destroy(&backing);
-            return;
-        }
+    u32 slot = 0u;
+    if (!streamSelectWriteSlotLocked(s, &slot)) {
+        pthread_mutex_unlock(VideoStream_lockPtr(s));
+        GraphicsBackingImage_destroy(&backing);
+        return false;
     }
 
     GraphicsBackingImage *prev = VideoStream_backingSlotMut(s, slot);
@@ -897,18 +1122,37 @@ static fn streamPublishBacking(VideoStream *s, u32 slot, GraphicsBackingImage ba
     VideoStream_setLastPtsField(s, ptsUs);
     VideoStream_setHasFrameField(s, true);
     VideoStream_setUsingBackingField(s, true);
+    cb = VideoStream_onFrameReadyCbField(s);
+    ud = VideoStream_onFrameReadyUdField(s);
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 
     if (GraphicsBackingImage_isValid(&stale))
         GraphicsBackingImage_destroy(&stale);
+
+    streamNotifyFrameReady(cb, ud);
+    return true;
 }
 
-static fn streamPublishMedia(VideoStream *s, u32 slot, MediaFrame frame)
+static bool streamPublishStagedMedia(VideoStream *s, MediaFrame frame)
 {
     if (!s || !MediaFrame_isValid(&frame))
-        return;
+        return false;
+
+    VideoStreamFrameReadyFn cb = nullptr;
+    any ud = nullptr;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
+    u32 slot = 0u;
+    if (!streamSelectWriteSlotLocked(s, &slot)) {
+        pthread_mutex_unlock(VideoStream_lockPtr(s));
+        return false;
+    }
+
+    MediaArena *oldSlotArena = VideoStream_arenaSlot(s, slot);
+    MediaArena *readyStageArena = VideoStream_stagingArenaField(s);
+    VideoStream_setArenaSlot(s, slot, readyStageArena);
+    VideoStream_setStagingArenaField(s, oldSlotArena);
+
     u64 nextSeq = VideoStream_frontSeqField(s) + 1u;
     VideoStream_setMediaSlotField(s, slot, frame);
     VideoStream_setSlotIsBackingField(s, slot, false);
@@ -918,13 +1162,18 @@ static fn streamPublishMedia(VideoStream *s, u32 slot, MediaFrame frame)
     VideoStream_setLastPtsField(s, frame.ptsUs);
     VideoStream_setHasFrameField(s, true);
     VideoStream_setUsingBackingField(s, false);
+    cb = VideoStream_onFrameReadyCbField(s);
+    ud = VideoStream_onFrameReadyUdField(s);
     pthread_mutex_unlock(VideoStream_lockPtr(s));
+
+    streamNotifyFrameReady(cb, ud);
+    return true;
 }
 
-static bool streamDecodeOne(VideoStream *s, VideoDecoder *dec, Graphics *g,
-                            bool useBacking, u32 slot,
-                            GraphicsBackingImage *outBacking, MediaFrame *outMedia,
-                            u64 *outPtsUs)
+static bool streamDecodeToStaging(VideoStream *s, VideoDecoder *dec, Graphics *g,
+                                  bool useBacking,
+                                  GraphicsBackingImage *outBacking, MediaFrame *outMedia,
+                                  u64 *outPtsUs)
 {
     if (!s || !dec)
         return false;
@@ -945,14 +1194,14 @@ static bool streamDecodeOne(VideoStream *s, VideoDecoder *dec, Graphics *g,
         return false;
     }
 
-    MediaArena *arena = VideoStream_arenaSlot(s, slot);
-    if (!arena)
+    MediaArena *stage = VideoStream_stagingArenaField(s);
+    if (!stage)
         return false;
 
-    MediaArena_reset(arena);
+    MediaArena_reset(stage);
     MediaFrame frame;
     memset(&frame, 0, sizeof(MediaFrame));
-    if (!VideoDecoder_readFrame(dec, arena, &frame))
+    if (!VideoDecoder_readFrame(dec, stage, &frame))
         return false;
 
     if (outMedia)
@@ -967,13 +1216,6 @@ static bool streamDecodeOne(VideoStream *s, VideoDecoder *dec, Graphics *g,
 static bool streamFastForward(VideoStream *s, VideoDecoder *dec, Graphics *g,
                               bool useBacking, u64 targetUs, u64 stepUs)
 {
-    u32 slot = 0u;
-    pthread_mutex_lock(VideoStream_lockPtr(s));
-    bool hasSlot = streamSelectWriteSlotLocked(s, &slot);
-    pthread_mutex_unlock(VideoStream_lockPtr(s));
-    if (!hasSlot)
-        return false;
-
     GraphicsBackingImage lastBacking = GraphicsBackingImage();
     MediaFrame lastMedia;
     memset(&lastMedia, 0, sizeof(MediaFrame));
@@ -992,7 +1234,7 @@ static bool streamFastForward(VideoStream *s, VideoDecoder *dec, Graphics *g,
         MediaFrame nextMedia;
         memset(&nextMedia, 0, sizeof(MediaFrame));
         u64 ptsUs = 0u;
-        if (!streamDecodeOne(s, dec, g, useBacking, slot, &nextBacking, &nextMedia, &ptsUs))
+        if (!streamDecodeToStaging(s, dec, g, useBacking, &nextBacking, &nextMedia, &ptsUs))
             break;
 
         ffDecoded++;
@@ -1013,19 +1255,13 @@ static bool streamFastForward(VideoStream *s, VideoDecoder *dec, Graphics *g,
 
         if (((step + 1u) % VIDEO_STREAM_FF_PUBLISH_STRIDE) == 0u) {
             if (useBacking) {
-                streamPublishBacking(s, slot, lastBacking, lastPts);
+                (discard) streamPublishBacking(s, lastBacking, lastPts);
                 lastBacking = GraphicsBackingImage();
                 gotGood = false;
             } else {
-                streamPublishMedia(s, slot, lastMedia);
+                (discard) streamPublishStagedMedia(s, lastMedia);
                 gotGood = false;
             }
-            pthread_mutex_lock(VideoStream_lockPtr(s));
-            if (!streamSelectWriteSlotLocked(s, &slot)) {
-                pthread_mutex_unlock(VideoStream_lockPtr(s));
-                break;
-            }
-            pthread_mutex_unlock(VideoStream_lockPtr(s));
         }
     }
 
@@ -1037,11 +1273,32 @@ static bool streamFastForward(VideoStream *s, VideoDecoder *dec, Graphics *g,
 
     if (gotGood) {
         if (useBacking)
-            streamPublishBacking(s, slot, lastBacking, lastPts);
+            (discard) streamPublishBacking(s, lastBacking, lastPts);
         else
-            streamPublishMedia(s, slot, lastMedia);
+            (discard) streamPublishStagedMedia(s, lastMedia);
     }
     return ffDecoded > 0u;
+}
+
+static bool streamFlipStaged(VideoStream *s)
+{
+    if (!s || !VideoStream_hasStagedField(s))
+        return false;
+
+    bool ok = false;
+    if (VideoStream_stagedIsBackingField(s)) {
+        GraphicsBackingImage *sb = VideoStream_stagedBackingMut(s);
+        GraphicsBackingImage moveImg = *sb;
+        VideoStream_setStagedBackingField(s, GraphicsBackingImage());
+        VideoStream_setHasStagedField(s, false);
+        VideoStream_setStagedIsBackingField(s, false);
+        ok = streamPublishBacking(s, moveImg, VideoStream_stagedPtsField(s));
+    } else {
+        MediaFrame mf = VideoStream_stagedMediaField(s);
+        VideoStream_setHasStagedField(s, false);
+        ok = streamPublishStagedMedia(s, mf);
+    }
+    return ok;
 }
 
 static any videoStreamDecodeLoop(any arg)
@@ -1050,7 +1307,6 @@ static any videoStreamDecodeLoop(any arg)
     if (!s)
         return nullptr;
 
-    u64 prevWallUs = streamMonotonicUs();
     for (;;) {
         pthread_mutex_lock(VideoStream_lockPtr(s));
         for (;;) {
@@ -1058,6 +1314,7 @@ static any videoStreamDecodeLoop(any arg)
                 VideoStream_setThreadExitedField(s, true);
                 pthread_cond_broadcast(VideoStream_condPtr(s));
                 pthread_mutex_unlock(VideoStream_lockPtr(s));
+                streamClearStaged(s);
                 return nullptr;
             }
             bool hasWork = VideoStream_hasPendingSeekField(s) ||
@@ -1066,7 +1323,6 @@ static any videoStreamDecodeLoop(any arg)
                 break;
 
             pthread_cond_wait(VideoStream_condPtr(s), VideoStream_lockPtr(s));
-            prevWallUs = streamMonotonicUs();
         }
 
         VideoDecoder *dec = VideoStream_decoderField(s);
@@ -1079,169 +1335,165 @@ static any videoStreamDecodeLoop(any arg)
 
         bool playing = VideoStream_playingField(s);
         bool loop = VideoStream_loopField(s);
-        f32 rate = VideoStream_rateField(s);
         u64 durUs = VideoStream_durationField(s);
         u64 stepUs = streamFrameStepUs(VideoStream_infoField(s));
         u64 lastPts = VideoStream_lastPtsField(s);
         bool hasFrame = VideoStream_hasFrameField(s);
-
-        u64 nowUs = streamMonotonicUs();
-        u64 wallDtUs = nowUs > prevWallUs ? (nowUs - prevWallUs) : 0u;
-        prevWallUs = nowUs;
-        if (wallDtUs > 250000ULL)
-            wallDtUs = 250000ULL;
-
-        u64 targetPosUs = VideoStream_positionField(s);
-        if (doSeek) {
-            targetPosUs = seekTarget;
-            VideoStream_setPositionField(s, targetPosUs);
-        } else if (playing && wallDtUs > 0u) {
-            u64 scaled = (u64) ((d64) wallDtUs * (d64) rate + 0.5);
-            if (scaled == 0u)
-                scaled = 1u;
-
-            targetPosUs += scaled;
-            if (durUs > 0u && targetPosUs >= durUs) {
-                if (loop) {
-                    targetPosUs = targetPosUs % durUs;
-                    doSeek = true;
-                    seekTarget = targetPosUs;
-                } else {
-                    targetPosUs = durUs;
-                    VideoStream_setPlayingField(s, false);
-                    playing = false;
-                }
-            }
-            VideoStream_setPositionField(s, targetPosUs);
-        }
-
-        u32 writeSlot = 0u;
-        bool hasWriteSlot = streamSelectWriteSlotLocked(s, &writeSlot);
         pthread_mutex_unlock(VideoStream_lockPtr(s));
 
         if (!dec)
             continue;
 
-        if (!hasWriteSlot) {
-            pthread_mutex_lock(VideoStream_lockPtr(s));
-            if (!VideoStream_stopRequestedField(s)) {
-                struct timespec ts;
-                clock_gettime(CLOCK_REALTIME, &ts);
-                streamTimespecAddUs(&ts, 2000ULL);
-                pthread_cond_timedwait(VideoStream_condPtr(s), VideoStream_lockPtr(s), &ts);
-            }
-            pthread_mutex_unlock(VideoStream_lockPtr(s));
-            continue;
-        }
-
         if (doSeek) {
+            streamClearStaged(s);
             bool canFastForward = hasFrame &&
                                   seekTarget > lastPts &&
                                   (seekTarget - lastPts) <= VIDEO_STREAM_FF_WINDOW_US &&
                                   (seekTarget - lastPts) <= stepUs * (u64) VIDEO_STREAM_FF_MAX_FRAMES;
-            if (canFastForward) {
-                if (streamFastForward(s, dec, g, useBacking, seekTarget, stepUs))
-                    continue;
-            }
+            bool handled = false;
+            if (canFastForward)
+                handled = streamFastForward(s, dec, g, useBacking, seekTarget, stepUs);
 
-            if (VideoDecoder_seekUs(dec, seekTarget)) {
+            if (!handled && VideoDecoder_seekUs(dec, seekTarget)) {
                 GraphicsBackingImage backing = GraphicsBackingImage();
                 MediaFrame frame;
                 memset(&frame, 0, sizeof(MediaFrame));
                 u64 ptsUs = 0u;
-                if (streamDecodeOne(s, dec, g, useBacking, writeSlot, &backing, &frame, &ptsUs)) {
+                if (streamDecodeToStaging(s, dec, g, useBacking, &backing, &frame, &ptsUs)) {
                     if (useBacking)
-                        streamPublishBacking(s, writeSlot, backing, ptsUs);
+                        (discard) streamPublishBacking(s, backing, ptsUs);
                     else
-                        streamPublishMedia(s, writeSlot, frame);
+                        (discard) streamPublishStagedMedia(s, frame);
+                }
+            }
+
+            pthread_mutex_lock(VideoStream_lockPtr(s));
+            u64 landedPts = VideoStream_lastPtsField(s);
+            VideoStream_setPositionField(s, seekTarget);
+            VideoStream_setAnchorFields(s, streamMonotonicUs(), landedPts);
+            pthread_mutex_unlock(VideoStream_lockPtr(s));
+            continue;
+        }
+
+        if (!playing)
+            continue;
+
+        if (VideoStream_hasStagedField(s) && VideoStream_stagedIsBackingField(s) != useBacking)
+            streamClearStaged(s);
+
+        if (!VideoStream_hasStagedField(s)) {
+            GraphicsBackingImage nextBacking = GraphicsBackingImage();
+            MediaFrame nextMedia;
+            memset(&nextMedia, 0, sizeof(MediaFrame));
+            u64 nextPts = 0u;
+            bool decoded = streamDecodeToStaging(s, dec, g, useBacking,
+                                                 &nextBacking, &nextMedia, &nextPts);
+            if (!decoded) {
+                if (loop && VideoDecoder_seekUs(dec, 0u)) {
+                    decoded = streamDecodeToStaging(s, dec, g, useBacking,
+                                                    &nextBacking, &nextMedia, &nextPts);
+                    if (decoded) {
+                        pthread_mutex_lock(VideoStream_lockPtr(s));
+                        VideoStream_setPositionField(s, nextPts);
+                        VideoStream_setAnchorFields(s, streamMonotonicUs(), nextPts);
+                        pthread_mutex_unlock(VideoStream_lockPtr(s));
+                    }
+                }
+                if (!decoded) {
+                    VideoStreamFrameReadyFn cb = nullptr;
+                    any ud = nullptr;
+                    pthread_mutex_lock(VideoStream_lockPtr(s));
+                    VideoStream_setPlayingField(s, false);
+                    if (durUs > 0u)
+                        VideoStream_setPositionField(s, durUs);
+                    cb = VideoStream_onFrameReadyCbField(s);
+                    ud = VideoStream_onFrameReadyUdField(s);
+                    pthread_mutex_unlock(VideoStream_lockPtr(s));
+                    streamNotifyFrameReady(cb, ud);
+                    continue;
+                }
+            }
+
+            VideoStream_setStagedBackingField(s, nextBacking);
+            VideoStream_setStagedMediaField(s, nextMedia);
+            VideoStream_setStagedPtsField(s, nextPts);
+            VideoStream_setStagedIsBackingField(s, useBacking);
+            VideoStream_setHasStagedField(s, true);
+        }
+
+        u64 nowUs = streamMonotonicUs();
+        pthread_mutex_lock(VideoStream_lockPtr(s));
+        bool stillPlaying = VideoStream_playingField(s);
+        bool stopNow = VideoStream_stopRequestedField(s);
+        bool seekNow = VideoStream_hasPendingSeekField(s);
+        f32 liveRate = VideoStream_rateField(s);
+        u64 targetPosUs = streamLivePositionLocked(s, nowUs);
+        VideoStream_setPositionField(s, targetPosUs);
+        pthread_mutex_unlock(VideoStream_lockPtr(s));
+
+        if (stopNow || seekNow || !stillPlaying)
+            continue;
+
+        u64 stagedPts = VideoStream_stagedPtsField(s);
+        if (targetPosUs > stagedPts + stepUs * (u64) VIDEO_STREAM_CATCHUP_LIMIT) {
+            streamClearStaged(s);
+            if (VideoDecoder_seekUs(dec, targetPosUs)) {
+                GraphicsBackingImage backing = GraphicsBackingImage();
+                MediaFrame frame;
+                memset(&frame, 0, sizeof(MediaFrame));
+                u64 ptsUs = 0u;
+                if (streamDecodeToStaging(s, dec, g, useBacking, &backing, &frame, &ptsUs)) {
+                    if (useBacking)
+                        (discard) streamPublishBacking(s, backing, ptsUs);
+                    else
+                        (discard) streamPublishStagedMedia(s, frame);
+
+                    pthread_mutex_lock(VideoStream_lockPtr(s));
+                    VideoStream_setAnchorFields(s, streamMonotonicUs(), ptsUs);
+                    pthread_mutex_unlock(VideoStream_lockPtr(s));
                 }
             }
             continue;
         }
 
-        if (playing && (!hasFrame || targetPosUs >= lastPts + stepUs)) {
-            u64 gap = targetPosUs > lastPts ? (targetPosUs - lastPts) : 0u;
-            if (gap > stepUs * (u64) VIDEO_STREAM_CATCHUP_LIMIT) {
-                if (VideoDecoder_seekUs(dec, targetPosUs)) {
-                    GraphicsBackingImage backing = GraphicsBackingImage();
-                    MediaFrame frame;
-                    memset(&frame, 0, sizeof(MediaFrame));
-                    u64 ptsUs = 0u;
-                    if (streamDecodeOne(s, dec, g, useBacking, writeSlot, &backing, &frame, &ptsUs)) {
-                        if (useBacking)
-                            streamPublishBacking(s, writeSlot, backing, ptsUs);
-                        else
-                            streamPublishMedia(s, writeSlot, frame);
-                    }
-                }
-            } else {
-                GraphicsBackingImage lastBacking = GraphicsBackingImage();
-                MediaFrame lastMedia;
-                memset(&lastMedia, 0, sizeof(MediaFrame));
-                u64 lastDecodedPts = 0u;
-                bool gotGood = false;
-                for (u32 step = 0u; step < VIDEO_STREAM_CATCHUP_LIMIT; step++) {
-                    GraphicsBackingImage nextBacking = GraphicsBackingImage();
-                    MediaFrame nextMedia;
-                    memset(&nextMedia, 0, sizeof(MediaFrame));
-                    u64 ptsUs = 0u;
-                    if (!streamDecodeOne(s, dec, g, useBacking, writeSlot,
-                                         &nextBacking, &nextMedia, &ptsUs)) {
-                        if (loop && VideoDecoder_seekUs(dec, 0u)) {
-                            pthread_mutex_lock(VideoStream_lockPtr(s));
-                            VideoStream_setPositionField(s, 0u);
-                            pthread_mutex_unlock(VideoStream_lockPtr(s));
-                            if (streamDecodeOne(s, dec, g, useBacking, writeSlot,
-                                                &nextBacking, &nextMedia, &ptsUs)) {
-                                if (useBacking) {
-                                    if (GraphicsBackingImage_isValid(&lastBacking))
-                                        GraphicsBackingImage_destroy(&lastBacking);
+        if (stagedPts <= targetPosUs + VIDEO_STREAM_FLIP_EARLY_US) {
+            for (u32 skip = 0u; skip < VIDEO_STREAM_CATCHUP_LIMIT; skip++) {
+                if (stagedPts + stepUs > targetPosUs)
+                    break;
 
-                                    lastBacking = nextBacking;
-                                } else {
-                                    lastMedia = nextMedia;
-                                }
-                                lastDecodedPts = ptsUs;
-                                gotGood = true;
-                            }
-                        } else {
-                            pthread_mutex_lock(VideoStream_lockPtr(s));
-                            VideoStream_setPlayingField(s, false);
-                            pthread_mutex_unlock(VideoStream_lockPtr(s));
-                        }
-                        break;
-                    }
-                    if (useBacking) {
-                        if (GraphicsBackingImage_isValid(&lastBacking))
-                            GraphicsBackingImage_destroy(&lastBacking);
-
-                        lastBacking = nextBacking;
-                    } else {
-                        lastMedia = nextMedia;
-                    }
-                    lastDecodedPts = ptsUs;
-                    gotGood = true;
-                    if (ptsUs + stepUs > targetPosUs)
-                        break;
+                GraphicsBackingImage nextBacking = GraphicsBackingImage();
+                MediaFrame nextMedia;
+                memset(&nextMedia, 0, sizeof(MediaFrame));
+                u64 nextPts = 0u;
+                if (!streamDecodeToStaging(s, dec, g, useBacking,
+                                           &nextBacking, &nextMedia, &nextPts)) {
+                    break;
                 }
-                if (gotGood) {
-                    if (useBacking)
-                        streamPublishBacking(s, writeSlot, lastBacking, lastDecodedPts);
-                    else
-                        streamPublishMedia(s, writeSlot, lastMedia);
-                }
+                streamClearStaged(s);
+                VideoStream_setStagedBackingField(s, nextBacking);
+                VideoStream_setStagedMediaField(s, nextMedia);
+                VideoStream_setStagedPtsField(s, nextPts);
+                VideoStream_setStagedIsBackingField(s, useBacking);
+                VideoStream_setHasStagedField(s, true);
+                stagedPts = nextPts;
             }
+
+            (discard) streamFlipStaged(s);
             continue;
         }
+
+        u64 deltaPts = stagedPts - targetPosUs;
+        u64 waitUs = (u64) ((d64) deltaPts / (d64) (liveRate > 0.05f ? liveRate : 1.0f));
+        if (waitUs > VIDEO_STREAM_MAX_SLEEP_US)
+            waitUs = VIDEO_STREAM_MAX_SLEEP_US;
+
+        if (waitUs < 200ULL)
+            waitUs = 200ULL;
 
         pthread_mutex_lock(VideoStream_lockPtr(s));
         if (!VideoStream_stopRequestedField(s) &&
             !VideoStream_hasPendingSeekField(s) &&
             VideoStream_playingField(s)) {
-            u64 waitUs = stepUs > 2000ULL ? (stepUs / 2ULL) : 1000ULL;
-            if (waitUs > 8000ULL)
-                waitUs = 8000ULL;
-
             struct timespec ts;
             clock_gettime(CLOCK_REALTIME, &ts);
             streamTimespecAddUs(&ts, waitUs);
@@ -1305,12 +1557,14 @@ VideoStream *VideoStream_0()
 
     memset(s, 0, sizeof(VideoStream));
     MediaPool *pool = MediaPool(VIDEO_STREAM_POOL_BYTES);
-    bytes halfCap = pool ? (MediaPool_capacityBytes(pool) / 2u) : 0u;
-    MediaArena *a0 = pool ? MediaArena(pool, halfCap) : nullptr;
-    MediaArena *a1 = pool ? MediaArena(pool, halfCap) : nullptr;
-    if (!pool || !a0 || !a1) {
+    bytes sliceCap = pool ? (MediaPool_capacityBytes(pool) / 3u) : 0u;
+    MediaArena *a0 = pool ? MediaArena(pool, sliceCap) : nullptr;
+    MediaArena *a1 = pool ? MediaArena(pool, sliceCap) : nullptr;
+    MediaArena *aStage = pool ? MediaArena(pool, sliceCap) : nullptr;
+    if (!pool || !a0 || !a1 || !aStage) {
         MediaArena_destroy(a0);
         MediaArena_destroy(a1);
+        MediaArena_destroy(aStage);
         MediaPool_destroy(pool);
         MemoryArena_free(Datamosh_arena(), s);
         return nullptr;
@@ -1321,6 +1575,7 @@ VideoStream *VideoStream_0()
     VideoStream_setPoolField(s, pool);
     VideoStream_setArenaSlot(s, 0u, a0);
     VideoStream_setArenaSlot(s, 1u, a1);
+    VideoStream_setStagingArenaField(s, aStage);
     VideoStream_setRateField(s, 1.0f);
     VideoStream_setLoopField(s, true);
     return s;
@@ -1351,6 +1606,12 @@ fn VideoStream_destroy(VideoStream *s)
         }
     }
 
+    MediaArena *stage = VideoStream_stagingArenaField(s);
+    if (stage) {
+        MediaArena_destroy(stage);
+        VideoStream_setStagingArenaField(s, nullptr);
+    }
+
     MediaPool *pool = VideoStream_poolField(s);
     if (pool) {
         MediaPool_destroy(pool);
@@ -1360,6 +1621,16 @@ fn VideoStream_destroy(VideoStream *s)
     pthread_cond_destroy(VideoStream_condPtr(s));
     pthread_mutex_destroy(VideoStream_lockPtr(s));
     MemoryArena_free(Datamosh_arena(), s);
+}
+
+fn VideoStream_setOnFrameReady(VideoStream *s, VideoStreamFrameReadyFn cb, any userdata)
+{
+    if (!s)
+        return;
+
+    pthread_mutex_lock(VideoStream_lockPtr(s));
+    VideoStream_setOnFrameReadyFields(s, cb, userdata);
+    pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
 fn VideoStream_bindGraphics(VideoStream *s, Graphics *g, ImageArena *uploadArena)
@@ -1411,6 +1682,7 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
     VideoStream_setDecoderField(s, decoder);
     VideoStream_setInfoField(s, info);
     VideoStream_setPositionField(s, 0u);
+    VideoStream_setAnchorFields(s, streamMonotonicUs(), 0u);
     VideoStream_setDurationField(s, info.durationUs);
     VideoStream_setLastPtsField(s, 0u);
     VideoStream_setPendingSeekField(s, false, 0u);
@@ -1431,7 +1703,7 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
     MediaFrame firstFrame;
     memset(&firstFrame, 0, sizeof(MediaFrame));
     u64 ptsUs = 0u;
-    if (!streamDecodeOne(s, decoder, g, useBacking, 0u, &backing, &firstFrame, &ptsUs)) {
+    if (!streamDecodeToStaging(s, decoder, g, useBacking, &backing, &firstFrame, &ptsUs)) {
         VideoDecoder_destroy(decoder);
         VideoStream_setDecoderField(s, nullptr);
         memset(&info, 0, sizeof(VideoStreamInfo));
@@ -1441,10 +1713,12 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
     }
 
     if (useBacking)
-        streamPublishBacking(s, 0u, backing, ptsUs);
+        (discard) streamPublishBacking(s, backing, ptsUs);
     else
-        streamPublishMedia(s, 0u, firstFrame);
+        (discard) streamPublishStagedMedia(s, firstFrame);
 
+    VideoStream_setPositionField(s, ptsUs);
+    VideoStream_setAnchorFields(s, streamMonotonicUs(), ptsUs);
     (discard) videoStreamStartThread(s);
     return true;
 }
@@ -1487,10 +1761,13 @@ fn VideoStream_play(VideoStream *s)
     pthread_mutex_lock(VideoStream_lockPtr(s));
     if (VideoStream_decoderField(s)) {
         u64 dur = VideoStream_durationField(s);
-        if (dur > 0u && VideoStream_positionField(s) >= dur) {
+        u64 pos = VideoStream_positionField(s);
+        if (dur > 0u && pos >= dur) {
+            pos = 0u;
             VideoStream_setPositionField(s, 0u);
             VideoStream_setPendingSeekField(s, true, 0u);
         }
+        VideoStream_setAnchorFields(s, streamMonotonicUs(), pos);
         VideoStream_setPlayingField(s, true);
         pthread_cond_signal(VideoStream_condPtr(s));
     }
@@ -1503,7 +1780,13 @@ fn VideoStream_pause(VideoStream *s)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
-    VideoStream_setPlayingField(s, false);
+    if (VideoStream_playingField(s)) {
+        u64 nowUs = streamMonotonicUs();
+        u64 pos = streamLivePositionLocked(s, nowUs);
+        VideoStream_setPositionField(s, pos);
+        VideoStream_setAnchorFields(s, nowUs, pos);
+        VideoStream_setPlayingField(s, false);
+    }
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
@@ -1543,7 +1826,12 @@ fn VideoStream_setRate(VideoStream *s, f32 rate)
         clamped = 8.0f;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
+    u64 nowUs = streamMonotonicUs();
+    u64 pos = streamLivePositionLocked(s, nowUs);
+    VideoStream_setPositionField(s, pos);
+    VideoStream_setAnchorFields(s, nowUs, pos);
     VideoStream_setRateField(s, clamped);
+    pthread_cond_signal(VideoStream_condPtr(s));
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
@@ -1564,10 +1852,29 @@ bool VideoStream_seekUs(VideoStream *s, u64 targetUs)
         clamped = dur;
 
     VideoStream_setPositionField(s, clamped);
+    VideoStream_setAnchorFields(s, streamMonotonicUs(), clamped);
     VideoStream_setPendingSeekField(s, true, clamped);
     pthread_cond_signal(VideoStream_condPtr(s));
     pthread_mutex_unlock(VideoStream_lockPtr(s));
     return true;
+}
+
+static fn streamReleaseImageLocked(VideoStream *s, const Image *img)
+{
+    if (!s || !img)
+        return;
+
+    for (u32 i = 0u; i < VIDEO_STREAM_SLOT_COUNT; i++) {
+        const Image *bImg = GraphicsBackingImage_imageConst(VideoStream_backingSlotConst(s, i));
+        const Image *uImg = GraphicsImage_imageConst(VideoStream_uploadSlotConst(s, i));
+        if (img == bImg || img == uImg) {
+            u32 rc = VideoStream_slotRefField(s, i);
+            if (rc > 0u)
+                VideoStream_setSlotRefField(s, i, rc - 1u);
+
+            return;
+        }
+    }
 }
 
 static const Image *streamAcquireImageLocked(VideoStream *s, u64 *outSeq)
@@ -1597,6 +1904,39 @@ static const Image *streamAcquireImageLocked(VideoStream *s, u64 *outSeq)
         *outSeq = VideoStream_slotSeqField(s, slot);
 
     return result;
+}
+
+const Image *VideoStream_swapImage(VideoStream *s, const Image *prevImg, u64 *outSeq)
+{
+    if (!s)
+        return nullptr;
+
+    pthread_mutex_lock(VideoStream_lockPtr(s));
+    if (!VideoStream_hasFrameField(s)) {
+        streamReleaseImageLocked(s, prevImg);
+        pthread_mutex_unlock(VideoStream_lockPtr(s));
+        if (outSeq)
+            *outSeq = 0u;
+
+        return nullptr;
+    }
+
+    u32 front = VideoStream_frontSlotField(s);
+    u64 fseq = VideoStream_slotSeqField(s, front);
+    if (prevImg && outSeq && *outSeq == fseq) {
+        const Image *curImg = VideoStream_slotIsBackingField(s, front)
+            ? GraphicsBackingImage_imageConst(VideoStream_backingSlotConst(s, front))
+            : GraphicsImage_imageConst(VideoStream_uploadSlotConst(s, front));
+        if (prevImg == curImg) {
+            pthread_mutex_unlock(VideoStream_lockPtr(s));
+            return prevImg;
+        }
+    }
+
+    streamReleaseImageLocked(s, prevImg);
+    const Image *nextImg = streamAcquireImageLocked(s, outSeq);
+    pthread_mutex_unlock(VideoStream_lockPtr(s));
+    return nextImg;
 }
 
 const Image *VideoStream_tryAcquireImage(VideoStream *s, u64 *outSeq)
@@ -1629,18 +1969,7 @@ fn VideoStream_releaseImage(VideoStream *s, const Image *img)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
-    for (u32 i = 0u; i < VIDEO_STREAM_SLOT_COUNT; i++) {
-        const Image *bImg = GraphicsBackingImage_imageConst(VideoStream_backingSlotConst(s, i));
-        const Image *uImg = GraphicsImage_imageConst(VideoStream_uploadSlotConst(s, i));
-        if (img == bImg || img == uImg) {
-            u32 rc = VideoStream_slotRefField(s, i);
-            if (rc > 0u)
-                VideoStream_setSlotRefField(s, i, rc - 1u);
-
-            pthread_cond_signal(VideoStream_condPtr(s));
-            break;
-        }
-    }
+    streamReleaseImageLocked(s, img);
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
@@ -1748,7 +2077,7 @@ u64 VideoStream_positionUs(const VideoStream *s)
 
     VideoStream *mut = (VideoStream*) s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
-    u64 pos = VideoStream_positionField(mut);
+    u64 pos = streamLivePositionLocked(mut, streamMonotonicUs());
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
     return pos;
 }

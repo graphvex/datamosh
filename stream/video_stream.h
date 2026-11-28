@@ -19,12 +19,28 @@
 typedef struct VideoStream VideoStream;
 
 /**
+ * Optional callback invoked on the background decode thread immediately after
+ * a new frame flips into the front slot (e.g. to wake the UI event loop).
+ * Must be lightweight and thread-safe.
+ */
+typedef fn (*VideoStreamFrameReadyFn)(any userdata);
+
+/**
  * Constructs a detached VideoStream with its own isolated double-buffered
  * MediaPool and background decode thread coordinator.
  * @return owned VideoStream pointer, or nullptr on allocation failure
  */
 VideoStream *VideoStream_0();
 #define VideoStream(...) CONSTRUCTOR_DISPATCH(VideoStream, __VA_ARGS__)
+
+/**
+ * Registers an optional thread-safe frame-ready notification callback invoked
+ * whenever the decode thread publishes a new frame.
+ * @param s        target VideoStream
+ * @param cb       callback invoked on publish (or nullptr to clear)
+ * @param userdata opaque caller context passed to cb
+ */
+fn VideoStream_setOnFrameReady(VideoStream *s, VideoStreamFrameReadyFn cb, any userdata);
 
 /**
  * Stops the background decode thread with a bounded wait, destroys owned
@@ -136,10 +152,23 @@ const Image *VideoStream_tryAcquireImage(VideoStream *s, u64 *outSeq);
 const Image *VideoStream_acquireImage(VideoStream *s, u64 *outSeq);
 
 /**
+ * Atomically releases prevImg (if non-null) and pins the newest ready
+ * universal Image pointer in a single critical section so at most one slot is
+ * ever pinned by the consumer (guaranteeing the opposite slot is always free
+ * for the decode thread and never dropping frames on trylock contention).
+ * If prevImg already matches the latest sequence, returns prevImg unchanged.
+ * @param s       target VideoStream
+ * @param prevImg previously acquired Image pointer to release, or nullptr
+ * @param outSeq  optional in/out sequence stamp (read to fast-path unchanged frames)
+ * @return pinned borrowed const Image pointer, or nullptr if none is ready
+ */
+const Image *VideoStream_swapImage(VideoStream *s, const Image *prevImg, u64 *outSeq);
+
+/**
  * Releases a previously acquired universal Image pointer, unpinning its
  * double-buffer slot so the background decode thread may recycle it.
  * @param s   target VideoStream
- * @param img pointer returned by VideoStream_acquireImage / tryAcquireImage
+ * @param img pointer returned by VideoStream_acquireImage / tryAcquireImage / swapImage
  */
 fn VideoStream_releaseImage(VideoStream *s, const Image *img);
 
