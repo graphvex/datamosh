@@ -9,6 +9,7 @@
 
 #include "vex.h"
 #include "nio/media_pool.h"
+#include "core/graphics.h"
 
 ;;CLASSNAME("VideoStreamInfo")
 /**
@@ -40,7 +41,8 @@ typedef struct VideoStreamInfo {
  *
  * string name              - backend name ("videotoolbox", "ffmpeg", "synthetic")
  * any context              - opaque backend-owned decoder state
- * fn readFrame             - decodes next frame into arena
+ * fn readFrame             - decodes next frame into MediaArena (CPU/software path)
+ * fn readBacking           - optional zero-copy hardware GraphicsBackingImage decode
  * fn seekUs                - seeks stream to timestamp in microseconds
  * fn destroyContext        - tears down opaque backend state
  */
@@ -48,6 +50,8 @@ typedef struct VideoDecoderDriver {
     string name;
     any context;
     bool (*readFrame)(any context, MediaArena *arena, MediaFrame *outFrame);
+    bool (*readBacking)(any context, Graphics *g, GraphicsBackingImage *outBacking,
+                        u64 *outPtsUs, u32 *outFrameIndex);
     bool (*seekUs)(any context, u64 targetUs);
     fn (*destroyContext)(any context);
 } VideoDecoderDriver;
@@ -60,7 +64,11 @@ VideoDecoder *VideoDecoder_2(const VideoDecoderDriver *driver, const VideoStream
 VideoDecoder *VideoDecoder_synthetic(u32 width, u32 height, u32 fps, u32 frameCount);
 
 fn VideoDecoder_destroy(VideoDecoder *decoder);
+bool VideoDecoder_supportsBacking(const VideoDecoder *decoder);
 bool VideoDecoder_readFrame(VideoDecoder *decoder, MediaArena *arena, MediaFrame *outFrame);
+bool VideoDecoder_readBacking(VideoDecoder *decoder, Graphics *g,
+                              GraphicsBackingImage *outBacking,
+                              u64 *outPtsUs, u32 *outFrameIndex);
 bool VideoDecoder_seekUs(VideoDecoder *decoder, u64 targetUs);
 
 ;;GETTER
