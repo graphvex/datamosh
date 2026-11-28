@@ -19,21 +19,29 @@ clang -std=gnu23 -g -O2 -Wall -Wextra -Werror -DVEX_PLATFORM_APPLE \
 ## Problem and Purpose
 
 Video frames (4K RGBA8 / NV12 / YUV420P) are large and bursty. Putting them
-inside `re`'s shared CPU `MemoryPool` or `darling`'s UI `VideoPool` lets a
+inside `re`'s shared CPU `MemoryPool` or `graphvex`'s `ImagePool` lets a
 single runaway stream starve or corrupt unrelated arenas. `datamosh` owns its
-own standalone `PROT_NONE`-guarded `MediaPool` / `MediaArena` completely off
-`re`'s `MemoryPool` and exposes decoded frames through a backend-agnostic
-`VideoDecoderDriver` seam.
+own standalone `PROT_NONE`-guarded `MediaPool` / `MediaArena` for software,
+synthetic, and scrub-cache frames while outputting live hardware video frames
+directly as zero-copy `GraphicsBackingImage` surfaces (`IOSurface` on macOS
+through `graphvex/api`, zero Metal/Vulkan hooks in `datamosh`).
 
 ## Architecture and Seams
 
-- **`pool/media_pool.{h,c}`** -- Standalone `MediaPool` and `MediaArena`
+- **`nio/media_pool.{h,c}`** -- Standalone `MediaPool` and `MediaArena`
   backed by OS mappings bracketed by leading and trailing `PROT_NONE` guard
   pages, zero-on-alloc, volatile zero-on-free, and 32-byte alignment floor.
-- **`decoder/video_decoder.{h,c}`** -- Opaque `VideoDecoder` and
-  `VideoDecoderDriver` vtable seam (`open`, `readFrame`, `seekUs`, `close`),
-  plus a built-in `VideoDecoder_synthetic` test-pattern driver for headless
-  verification with zero external dependencies.
+- **`decode/video_decoder.{h,c}`** -- Opaque `VideoDecoder` and
+  `VideoDecoderDriver` vtable seam (`readFrame`, optional zero-copy
+  `readBacking`, `seekUs`, `destroyContext`), plus a built-in
+  `VideoDecoder_synthetic` test-pattern driver for headless verification.
+- **`stream/video_stream.{h,c}`** -- Dedicated per-video background decode,
+  real-time playback pacing, and coalesced fast-forward scrub thread emitting
+  universal `Image` currency (`GraphicsBackingImage` zero-copy on hardware
+  drivers, or `MediaPool` + `ImageArena` fallback).
+- **`avf/avf_decoder_cocoa.m`** -- Native macOS AVFoundation / CoreVideo
+  hardware decoder outputting `IOSurface`-backed NV12 frames zero-copy as
+  `GraphicsBackingImage` (and CPU NV12 into `MediaArena` as fallback).
 - **`nio/datamosh_memory.{h,c}`** -- Lazy `Datamosh_arena()`,
   `Datamosh_mediaPool()`, `Datamosh_mediaArena()`, and `Datamosh_shutdown()`.
 - **Backend driver roadmap (same `VideoDecoderDriver` seam):**
