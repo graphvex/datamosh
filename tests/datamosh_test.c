@@ -1,14 +1,150 @@
 /**
  * Automated headless owner test for graphvex/datamosh.
- * Proves standalone guard-paged MediaPool/MediaArena isolation and
- * VideoDecoder_synthetic frame decode, seek, and ring reset.
+ * Proves standalone guard-paged MediaPool/MediaArena isolation,
+ * VideoDecoder_synthetic frame decode/seek, and VideoStream background
+ * playback, coalesced fast-forward scrub, and universal Image currency handoff.
  */
 
 #include "datamosh.h"
-#include <assert.h>
-#include <stdio.h>
+#include "graphvex.h"
+#include "nio/graphvex_memory.h"
 
-i32 main() {
+#include <assert.h>
+#include <string.h>
+#include <time.h>
+
+static u32 s_mockBackingNextFrame = 0u;
+static constexpr u32 MOCK_BACKING_TOTAL = 60u;
+
+static bool mockBackingReadFrame(any context, MediaArena *arena, MediaFrame *outFrame)
+{
+    (discard) context;
+    if (!arena || !outFrame || s_mockBackingNextFrame >= MOCK_BACKING_TOTAL)
+        return false;
+
+    u32 idx = s_mockBackingNextFrame++;
+    u64 ptsUs = ((u64) idx * 1000000ULL) / 30ULL;
+    MediaFrame frame = MediaArena_allocFrame(arena, 64u, 32u, MEDIA_PIXEL_NV12, ptsUs, idx);
+    if (!MediaFrame_isValid(&frame))
+        return false;
+
+    *outFrame = frame;
+    return true;
+}
+
+static bool mockBackingReadBacking(any context, Graphics *g,
+                                   GraphicsBackingImage *outBacking,
+                                   u64 *outPtsUs, u32 *outFrameIndex)
+{
+    (discard) context;
+    if (!g || !outBacking || s_mockBackingNextFrame >= MOCK_BACKING_TOTAL)
+        return false;
+
+    u32 idx = s_mockBackingNextFrame++;
+    GraphicsBackingImage b = GraphicsBackingImage(g, 64u, 32u, PIXEL_FORMAT_NV12);
+    if (!GraphicsBackingImage_isValid(&b))
+        return false;
+
+    *outBacking = b;
+    if (outPtsUs)
+        *outPtsUs = ((u64) idx * 1000000ULL) / 30ULL;
+
+    if (outFrameIndex)
+        *outFrameIndex = idx;
+
+    return true;
+}
+
+static bool mockBackingSeekUs(any context, u64 targetUs)
+{
+    (discard) context;
+    u64 idx = (targetUs * 30ULL) / 1000000ULL;
+    if (idx >= MOCK_BACKING_TOTAL)
+        idx = MOCK_BACKING_TOTAL - 1u;
+
+    s_mockBackingNextFrame = (u32) idx;
+    return true;
+}
+
+static fn testVideoStreamZeroCopyBacking()
+{
+    s_mockBackingNextFrame = 0u;
+    ImagePool *imgPool = ImagePool(4u * 1024u * 1024u);
+    assert(imgPool != nullptr);
+    Graphics *g = Graphics(imgPool);
+    assert(g != nullptr);
+
+    VideoDecoderDriver drv;
+    memset(&drv, 0, sizeof(drv));
+    drv.name = "mock-iosurface-nv12";
+    drv.readFrame = mockBackingReadFrame;
+    drv.readBacking = mockBackingReadBacking;
+    drv.seekUs = mockBackingSeekUs;
+
+    VideoStreamInfo info;
+    memset(&info, 0, sizeof(info));
+    info.codecName = "mock-nv12";
+    info.durationUs = 2000000ULL;
+    info.width = 64u;
+    info.height = 32u;
+    info.fpsNum = 30u;
+    info.fpsDen = 1u;
+    info.format = MEDIA_PIXEL_NV12;
+
+    VideoDecoder *dec = VideoDecoder(&drv, &info);
+    assert(dec != nullptr);
+    assert(VideoDecoder_supportsBacking(dec));
+
+    VideoStream *stream = VideoStream();
+    assert(stream != nullptr);
+    VideoStream_bindGraphics(stream, g, nullptr);
+    assert(VideoStream_openDecoder(stream, dec));
+
+    if (Graphics_supportsDirectSurface(g)) {
+        assert(VideoStream_isUsingBacking(stream));
+        u64 seq0 = 0u;
+        const Image *img0 = VideoStream_acquireImage(stream, &seq0);
+        assert(img0 != nullptr);
+        assert(Image_isBacking(img0));
+        assert(Image_format(img0) == PIXEL_FORMAT_NV12);
+        assert(Image_width(img0) == 64u && Image_height(img0) == 32u);
+
+        assert(VideoStream_seekUs(stream, 300000ULL));
+        for (u32 wait = 0u; wait < 40u; wait++) {
+            if (VideoStream_frontSeq(stream) > seq0 && !VideoStream_hasPendingWork(stream))
+                break;
+
+            struct timespec ts;
+            ts.tv_sec = 0;
+            ts.tv_nsec = 5000000LL;
+            nanosleep(&ts, nullptr);
+        }
+        assert(VideoStream_fastForwardFrames(stream) > 0u);
+        VideoStream_releaseImage(stream, img0);
+
+        u64 seq1 = 0u;
+        const Image *img1 = VideoStream_acquireImage(stream, &seq1);
+        assert(img1 != nullptr);
+        assert(Image_isBacking(img1));
+        assert(seq1 > seq0);
+        VideoStream_releaseImage(stream, img1);
+    }
+
+    VideoStream_destroy(stream);
+    Graphics_destroy(g);
+    ImagePool_destroy(imgPool);
+}
+
+static fn sleepMs(u32 ms)
+{
+    struct timespec ts;
+    ts.tv_sec = (timestamp) (ms / 1000u);
+    ts.tv_nsec = (i64) (ms % 1000u) * 1000000LL;
+    nanosleep(&ts, nullptr);
+}
+
+static fn testMediaPoolAndDecoder()
+{
     MediaPool *pool = MediaPool(4u * 1024u * 1024u);
     assert(pool != nullptr);
     assert(MediaPool_capacityBytes(pool) >= 4u * 1024u * 1024u);
@@ -19,6 +155,7 @@ i32 main() {
 
     VideoDecoder *dec = VideoDecoder_synthetic(64u, 32u, 60u, 10u);
     assert(dec != nullptr);
+    assert(!VideoDecoder_supportsBacking(dec));
     VideoStreamInfo info = VideoDecoder_streamInfo(dec);
     assert(info.width == 64u && info.height == 32u && info.fpsNum == 60u);
 
@@ -53,8 +190,82 @@ i32 main() {
     assert(missingNull == nullptr);
     VideoDecoder *missingFile = VideoDecoder_avf("/nonexistent/datamosh/missing_clip.mp4");
     assert(missingFile == nullptr);
+}
 
+static fn testVideoStreamAndFastForward()
+{
+    ImagePool *imgPool = ImagePool(4u * 1024u * 1024u);
+    assert(imgPool != nullptr);
+    Graphics *g = Graphics(imgPool);
+    assert(g != nullptr);
+    ImageArena *uploadArena = ImageArena(imgPool, IMAGE_MEMORY_SHARED, 0u);
+    assert(uploadArena != nullptr);
+
+    VideoStream *stream = VideoStream();
+    assert(stream != nullptr);
+    VideoStream_bindGraphics(stream, g, uploadArena);
+    assert(VideoStream_openSynthetic(stream, 64u, 32u, 30u, 90u));
+    assert(VideoStream_hasFrame(stream));
+    assert(!VideoStream_isUsingBacking(stream));
+
+    u64 seq0 = 0u;
+    const Image *img0 = VideoStream_acquireImage(stream, &seq0);
+    assert(img0 != nullptr);
+    assert(Image_isGraphics(img0));
+    assert(Image_width(img0) == 64u && Image_height(img0) == 32u);
+    assert(seq0 >= 1u);
+    VideoStream_releaseImage(stream, img0);
+
+    assert(VideoStream_seekUs(stream, 400000ULL));
+    for (u32 wait = 0u; wait < 40u; wait++) {
+        if (VideoStream_frontSeq(stream) > seq0 && !VideoStream_hasPendingWork(stream))
+            break;
+
+        sleepMs(5u);
+    }
+    assert(VideoStream_fastForwardFrames(stream) > 0u);
+
+    u64 seqFf = 0u;
+    const Image *imgFf = VideoStream_acquireImage(stream, &seqFf);
+    assert(imgFf != nullptr);
+    assert(seqFf > seq0);
+    VideoStream_releaseImage(stream, imgFf);
+
+    assert(VideoStream_seekUs(stream, 0u));
+    for (u32 wait = 0u; wait < 40u; wait++) {
+        if (VideoStream_frontSeq(stream) > seqFf && !VideoStream_hasPendingWork(stream))
+            break;
+
+        sleepMs(5u);
+    }
+    assert(VideoStream_frontSeq(stream) > seqFf);
+
+    VideoStream_play(stream);
+    assert(VideoStream_isPlaying(stream));
+    u64 seqBeforePlay = VideoStream_frontSeq(stream);
+    for (u32 wait = 0u; wait < 50u; wait++) {
+        if (VideoStream_frontSeq(stream) > seqBeforePlay)
+            break;
+
+        sleepMs(10u);
+    }
+    assert(VideoStream_frontSeq(stream) > seqBeforePlay);
+    VideoStream_pause(stream);
+    assert(!VideoStream_isPlaying(stream));
+
+    VideoStream_destroy(stream);
+    ImageArena_destroy(uploadArena);
+    Graphics_destroy(g);
+    ImagePool_destroy(imgPool);
+}
+
+i32 main()
+{
+    testMediaPoolAndDecoder();
+    testVideoStreamAndFastForward();
+    testVideoStreamZeroCopyBacking();
     Datamosh_shutdown();
-    puts("datamosh_test: PASS");
+    Graphvex_arenaShutdown();
+    print("datamosh_test: PASS");
     return 0;
 }
