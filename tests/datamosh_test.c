@@ -274,6 +274,14 @@ static fn testVideoStreamAndFastForward()
 
     VideoStream_releaseImage(stream, held);
     VideoStream_setOnFrameReady(stream, nullptr, nullptr);
+
+    assert(VideoStream_openSynthetic(stream, 1920u, 1080u, 30u, 4u));
+    u64 seqHd = 0u;
+    const Image *hdImg = VideoStream_swapImage(stream, nullptr, &seqHd);
+    assert(hdImg != nullptr);
+    assert(Image_width(hdImg) == 1920u && Image_height(hdImg) == 1080u);
+    VideoStream_releaseImage(stream, hdImg);
+
     VideoStream_destroy(stream);
     ImageArena_destroy(uploadArena);
     Graphics_destroy(g);
