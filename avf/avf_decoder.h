@@ -11,7 +11,9 @@
 
 /**
  * Opens a media file on disk using AVURLAsset / AVAssetReader configured for
- * 32BGRA output and swizzles decoded frames into RGBA8 inside MediaArena.
+ * IOSurface-backed bi-planar NV12 output. Supports both zero-copy hardware
+ * GraphicsBackingImage decoding (via VideoDecoder_readBacking) and CPU NV12
+ * MediaFrame decoding into MediaArena (via VideoDecoder_readFrame).
  * Returns nullptr cleanly on missing, unreadable, or non-video inputs.
  * @param path NUL-terminated filesystem path to a video file
  * @return owned VideoDecoder instance, or nullptr on failure

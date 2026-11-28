@@ -28,8 +28,9 @@
  * ============================================================================
  * Native macOS video decoding backend implementing VideoDecoderDriver on top
  * of AVURLAsset, AVAssetReader, and AVAssetReaderTrackOutput with
- * kCVPixelFormatType_32BGRA output swizzled cleanly into straight-alpha RGBA8
- * MediaFrames inside an explicit MediaArena.
+ * IOSurface-backed bi-planar NV12 output. Supports zero-copy GPU import into
+ * graphvex GraphicsBackingImage (no CPU pixel copy) alongside MediaArena
+ * CPU fallback for software or scrub-cache paths.
  * ============================================================================
  */
 
@@ -60,7 +61,8 @@
  * public   VideoDecoder_avf(...)                  opens video asset via AVFoundation
  *
  * --FUNCTIONS----------------------------
- * private  avfReadFrame(...)                      reads and swizzles BGRA to RGBA8
+ * private  avfReadFrame(...)                      reads NV12 planes into MediaArena
+ * private  avfReadBacking(...)                    wraps IOSurface zero-copy as GraphicsBackingImage
  * private  avfSeekUs(...)                         rebuilds AVAssetReader at targetUs
  * private  avfDestroy(...)                        releases handles and frees state
  * ============================================================================
@@ -324,7 +326,8 @@ static bool avfRebuildReader(AvfDecoderState *s, u64 startUs)
     }
 
     NSDictionary *pixOpts = @{
-        (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+        (id) kCVPixelBufferIOSurfacePropertiesKey: @{}
     };
     AVAssetReaderTrackOutput *output =
         [[AVAssetReaderTrackOutput alloc] initWithTrack:track outputSettings:pixOpts];
@@ -455,6 +458,79 @@ static bool avfReadFrame(any context, MediaArena *arena, MediaFrame *outFrame)
     }
 }
 
+static bool avfReadBacking(any context, Graphics *g, GraphicsBackingImage *outBacking,
+                           u64 *outPtsUs, u32 *outFrameIndex)
+{
+    AvfDecoderState *s = (AvfDecoderState*) context;
+    if (!s || !g || !outBacking)
+        return false;
+
+    @autoreleasepool {
+        AVAssetReader *reader = (__bridge AVAssetReader*) AvfState_reader(s);
+        AVAssetReaderTrackOutput *output = (__bridge AVAssetReaderTrackOutput*) AvfState_output(s);
+        if (!reader || !output)
+            return false;
+
+        AVAssetReaderStatus status = [reader status];
+        if (status == AVAssetReaderStatusFailed || status == AVAssetReaderStatusCancelled)
+            return false;
+
+        CMSampleBufferRef sample = nullptr;
+        CVImageBufferRef imgBuf = nullptr;
+        for (u32 attempt = 0u; attempt < AVF_NON_IMAGE_SKIP_LIMIT; attempt++) {
+            sample = [output copyNextSampleBuffer];
+            if (!sample) {
+                AvfState_setEof(s, true);
+                return false;
+            }
+            imgBuf = CMSampleBufferGetImageBuffer(sample);
+            if (imgBuf)
+                break;
+
+            CFRelease(sample);
+            sample = nullptr;
+        }
+
+        if (!sample || !imgBuf) {
+            if (sample)
+                CFRelease(sample);
+            return false;
+        }
+
+        IOSurfaceRef surf = CVPixelBufferGetIOSurface(imgBuf);
+        if (!surf) {
+            CFRelease(sample);
+            return false;
+        }
+
+        u32 w = (u32) CVPixelBufferGetWidth(imgBuf);
+        u32 h = (u32) CVPixelBufferGetHeight(imgBuf);
+        CMTime pts = CMSampleBufferGetPresentationTimeStamp(sample);
+        u64 ptsUs = 0u;
+        if (CMTIME_IS_NUMERIC(pts)) {
+            CMTime scaled = CMTimeConvertScale(pts, 1000000, kCMTimeRoundingMethod_RoundHalfAwayFromZero);
+            if (scaled.value > 0)
+                ptsUs = (u64) scaled.value;
+        }
+
+        GraphicsBackingImage backing = GraphicsBackingImage(g, (any) surf, w, h, PIXEL_FORMAT_NV12);
+        CFRelease(sample);
+        if (!GraphicsBackingImage_isValid(&backing))
+            return false;
+
+        u32 frameIdx = AvfState_nextFrame(s);
+        AvfState_setNextFrame(s, frameIdx + 1u);
+        *outBacking = backing;
+        if (outPtsUs)
+            *outPtsUs = ptsUs;
+
+        if (outFrameIndex)
+            *outFrameIndex = frameIdx;
+
+        return true;
+    }
+}
+
 static bool avfSeekUs(any context, u64 targetUs)
 {
     AvfDecoderState *s = (AvfDecoderState*) context;
@@ -562,9 +638,10 @@ static AVAssetTrack *avfLoadFirstVideoTrack(AVURLAsset *asset)
 ;;CONSTRUCTOR
 /**
  * Opens a media file on disk using AVFoundation AVURLAsset / AVAssetReader
- * configured for 32BGRA output and swizzles decoded frames into RGBA8 inside
- * MediaArena. Returns nullptr cleanly if the path is missing, unreadable, or
- * carries no video track.
+ * configured for IOSurface-backed bi-planar NV12 output. Supports zero-copy
+ * GraphicsBackingImage output as well as MediaArena CPU decoding.
+ * Returns nullptr cleanly if the path is missing, unreadable, or carries no
+ * video track.
  * @param path NUL-terminated filesystem path to a video file
  * @return owned VideoDecoder instance, or nullptr on failure
  */
@@ -675,6 +752,7 @@ VideoDecoder *VideoDecoder_avf(string path)
         drv.name = "avfoundation";
         drv.context = state;
         drv.readFrame = avfReadFrame;
+        drv.readBacking = avfReadBacking;
         drv.seekUs = avfSeekUs;
         drv.destroyContext = avfDestroy;
 
