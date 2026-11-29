@@ -4,7 +4,6 @@
 #include "nio/datamosh_memory.h"
 
 #include <errno.h>
-#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -339,7 +338,7 @@ ConvertJob *ConvertJob_start(string srcPath, string dstPath,
     ConvertPlan plan;
     bool planned = ConvertCaps_probe(srcPath, dstPath, opts, extHook, &plan);
 
-    ConvertJob *job = (ConvertJob*) MemoryArena_alloc(Datamosh_arena(), 0, sizeof(ConvertJob));
+    ConvertJob *job = MemoryArena_alloc(Datamosh_arena(), 0, sizeof(ConvertJob));
     if (!job)
         return nullptr;
 
