@@ -1551,6 +1551,24 @@ static bool videoStreamStartThread(VideoStream *s)
     return true;
 }
 
+;;GETTER
+static Timer *VideoStream_timerRaw(const VideoStream *s)
+{
+    if (!s)
+        return nullptr;
+
+    return (*s).timer;
+}
+
+;;SETTER
+static fn VideoStream_setTimerField(VideoStream *s, Timer *t)
+{
+    if (!s)
+        return;
+
+    (*s).timer = t;
+}
+
 ;;CONSTRUCTOR
 VideoStream *VideoStream_0()
 {
@@ -1583,6 +1601,11 @@ VideoStream *VideoStream_0()
     VideoStream_setStagingArenaField(s, aStage);
     VideoStream_setRateField(s, 1.0f);
     VideoStream_setLoopField(s, true);
+    Timer *t = Timer(60.0);
+    if (t) {
+        Timer_setPaused(t, true);
+        VideoStream_setTimerField(s, t);
+    }
     return s;
 }
 
@@ -1590,12 +1613,18 @@ VideoStream *VideoStream_0()
 ;;GETTER
 static vthread VideoStream_gpuThreadRaw(const VideoStream *s)
 {
+    if (!s)
+        return nullptr;
+
     return (*s).gpuThread;
 }
 
 ;;SETTER
 static fn VideoStream_setGpuThread(VideoStream *s, vthread vt)
 {
+    if (!s)
+        return;
+
     (*s).gpuThread = vt;
 }
 
@@ -1603,6 +1632,12 @@ fn VideoStream_destroy(VideoStream *s)
 {
     if (!s)
         return;
+
+    Timer *oldTimer = VideoStream_timerRaw(s);
+    if (oldTimer) {
+        VideoStream_setTimerField(s, nullptr);
+        Timer_destroy(oldTimer);
+    }
 
     vthread oldVt = VideoStream_gpuThreadRaw(s);
     if (oldVt) {
@@ -1706,6 +1741,15 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
 
     VideoStream_setDecoderField(s, decoder);
     VideoStream_setInfoField(s, info);
+    Timer *tm = VideoStream_timerRaw(s);
+    if (tm) {
+        d64 hz = (info.fpsNum > 0u && info.fpsDen > 0u)
+            ? ((d64) info.fpsNum / (d64) info.fpsDen)
+            : 60.0;
+        Timer_setRateHz(tm, hz);
+        Timer_reset(tm);
+        Timer_setPaused(tm, true);
+    }
     VideoStream_setPositionField(s, 0u);
     VideoStream_setAnchorFields(s, streamMonotonicUs(), 0u);
     VideoStream_setDurationField(s, info.durationUs);
@@ -1794,6 +1838,7 @@ fn VideoStream_play(VideoStream *s)
         }
         VideoStream_setAnchorFields(s, streamMonotonicUs(), pos);
         VideoStream_setPlayingField(s, true);
+        Timer_setPaused(VideoStream_timerRaw(s), false);
         pthread_cond_signal(VideoStream_condPtr(s));
     }
     pthread_mutex_unlock(VideoStream_lockPtr(s));
@@ -1811,6 +1856,7 @@ fn VideoStream_pause(VideoStream *s)
         VideoStream_setPositionField(s, pos);
         VideoStream_setAnchorFields(s, nowUs, pos);
         VideoStream_setPlayingField(s, false);
+        Timer_setPaused(VideoStream_timerRaw(s), true);
     }
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
@@ -1856,6 +1902,7 @@ fn VideoStream_setRate(VideoStream *s, f32 rate)
     VideoStream_setPositionField(s, pos);
     VideoStream_setAnchorFields(s, nowUs, pos);
     VideoStream_setRateField(s, clamped);
+    Timer_setTimeScale(VideoStream_timerRaw(s), (d64) clamped);
     pthread_cond_signal(VideoStream_condPtr(s));
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
@@ -2172,4 +2219,16 @@ u64 VideoStream_fenceValue(const VideoStream *s)
         return 0u;
 
     return vthread_fenceValue(vt);
+}
+
+;;GETTER
+Timer *VideoStream_timer(VideoStream *s)
+{
+    return VideoStream_timerRaw(s);
+}
+
+;;GETTER
+Clock *VideoStream_clock(VideoStream *s)
+{
+    return Timer_clock(VideoStream_timerRaw(s));
 }

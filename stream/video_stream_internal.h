@@ -53,6 +53,7 @@
  * any onFrameReadyUd                      - caller context forwarded to onFrameReadyCb
  * thread decodeThread                     - dedicated background decode thread handle
  * vthread gpuThread                       - per-video GPU lane for shader/fence handoff
+ * Timer *timer                            - owned vexspoke Timer (thread + Clock) synced to video fps/rate
  * pthread_mutex_t lock                    - guards playback clock, seek, and slot handoff
  * pthread_cond_t cond                     - wakes decode thread on play/seek/stop/release
  * bool threadRunning                      - true while decodeThread has been spawned
@@ -98,6 +99,7 @@ struct VideoStream {
     any onFrameReadyUd;
     thread decodeThread;
     vthread gpuThread;
+    Timer *timer;
     pthread_mutex_t lock;
     pthread_cond_t cond;
     bool threadRunning;

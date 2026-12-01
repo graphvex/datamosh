@@ -14,6 +14,7 @@
 #include "vex.h"
 #include "decode/video_decoder.h"
 #include "core/vthread.h"
+#include "vexspoke/time/timer.h"
 
 ;;CLASSNAME("VideoStream")
 
@@ -207,5 +208,9 @@ u64 VideoStream_fastForwardFrames(const VideoStream *s);
 vthread VideoStream_vthread(const VideoStream *s);
 ;;GETTER
 u64 VideoStream_fenceValue(const VideoStream *s);
+;;GETTER
+Timer *VideoStream_timer(VideoStream *s);
+;;GETTER
+Clock *VideoStream_clock(VideoStream *s);
 
 #endif
