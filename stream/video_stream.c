@@ -624,6 +624,24 @@ static fn VideoStream_setStopRequestedField(VideoStream *s, bool v)
 }
 
 ;;GETTER
+static bool VideoStream_demandField(const VideoStream *s)
+{
+    if (!s)
+        return true;
+
+    return (*s).demandVisible;
+}
+
+;;SETTER
+static fn VideoStream_setDemandField(VideoStream *s, bool visible)
+{
+    if (!s)
+        return;
+
+    (*s).demandVisible = visible;
+}
+
+;;GETTER
 static bool VideoStream_playingField(const VideoStream *s)
 {
     if (!s)
@@ -1321,7 +1339,9 @@ static any videoStreamDecodeLoop(any arg)
                 return nullptr;
             }
             bool hasWork = VideoStream_hasPendingSeekField(s) ||
-                           (VideoStream_playingField(s) && VideoStream_decoderField(s) != nullptr);
+                           (VideoStream_playingField(s) &&
+                            VideoStream_demandField(s) &&
+                            VideoStream_decoderField(s) != nullptr);
             if (hasWork)
                 break;
 
@@ -1426,7 +1446,7 @@ static any videoStreamDecodeLoop(any arg)
 
         u64 nowUs = streamMonotonicUs();
         pthread_mutex_lock(VideoStream_lockPtr(s));
-        bool stillPlaying = VideoStream_playingField(s);
+        bool stillPlaying = VideoStream_playingField(s) && VideoStream_demandField(s);
         bool stopNow = VideoStream_stopRequestedField(s);
         bool seekNow = VideoStream_hasPendingSeekField(s);
         f32 liveRate = VideoStream_rateField(s);
@@ -1496,7 +1516,8 @@ static any videoStreamDecodeLoop(any arg)
         pthread_mutex_lock(VideoStream_lockPtr(s));
         if (!VideoStream_stopRequestedField(s) &&
             !VideoStream_hasPendingSeekField(s) &&
-            VideoStream_playingField(s)) {
+            VideoStream_playingField(s) &&
+            VideoStream_demandField(s)) {
             struct timespec ts;
             clock_gettime(CLOCK_REALTIME, &ts);
             streamTimespecAddUs(&ts, waitUs);
@@ -1596,6 +1617,7 @@ VideoStream *VideoStream_0()
     pthread_mutex_init(VideoStream_lockPtr(s), nullptr);
     pthread_cond_init(VideoStream_condPtr(s), nullptr);
     VideoStream_setPoolField(s, pool);
+    VideoStream_setDemandField(s, true);
     VideoStream_setArenaSlot(s, 0u, a0);
     VideoStream_setArenaSlot(s, 1u, a1);
     VideoStream_setStagingArenaField(s, aStage);
@@ -2074,6 +2096,54 @@ bool VideoStream_acquireMediaFrame(VideoStream *s, MediaFrame *outFrame, u64 *ou
         *outSeq = seq;
 
     return true;
+}
+
+fn VideoStream_setDemand(VideoStream *s, bool visible)
+{
+    if (!s)
+        return;
+
+    pthread_mutex_lock(VideoStream_lockPtr(s));
+    bool prev = VideoStream_demandField(s);
+    if (prev == visible) {
+        pthread_mutex_unlock(VideoStream_lockPtr(s));
+        return;
+    }
+
+    VideoStream_setDemandField(s, visible);
+    if (visible && VideoStream_playingField(s)) {
+        u64 nowUs = streamMonotonicUs();
+        u64 durUs = VideoStream_durationField(s);
+        u64 livePos = streamLivePositionLocked(s, nowUs);
+        if (durUs > 0u && livePos >= durUs) {
+            if (VideoStream_loopField(s))
+                livePos = livePos % durUs;
+            else
+                livePos = durUs;
+        }
+        u64 lastPts = VideoStream_lastPtsField(s);
+        u64 stepUs = streamFrameStepUs(VideoStream_infoField(s));
+        u64 diff = livePos > lastPts ? (livePos - lastPts) : (lastPts - livePos);
+        if (diff > stepUs)
+            VideoStream_setPendingSeekField(s, true, livePos);
+        VideoStream_setPositionField(s, livePos);
+        VideoStream_setAnchorFields(s, nowUs, livePos);
+    }
+    pthread_cond_signal(VideoStream_condPtr(s));
+    pthread_mutex_unlock(VideoStream_lockPtr(s));
+}
+
+;;GETTER
+bool VideoStream_hasDemand(const VideoStream *s)
+{
+    if (!s)
+        return false;
+
+    VideoStream *mut = (VideoStream*) s;
+    pthread_mutex_lock(VideoStream_lockPtr(mut));
+    bool d = VideoStream_demandField(mut);
+    pthread_mutex_unlock(VideoStream_lockPtr(mut));
+    return d;
 }
 
 ;;GETTER

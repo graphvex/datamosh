@@ -183,6 +183,20 @@ fn VideoStream_releaseImage(VideoStream *s, const Image *img);
  */
 bool VideoStream_acquireMediaFrame(VideoStream *s, MediaFrame *outFrame, u64 *outSeq);
 
+/**
+ * Controls on-demand visibility parking for the background decode thread.
+ * When false, decoding parks at 0% CPU and 0% Media Engine while keeping the
+ * latest IOSurface/Image slot pinned and advancing the playback clock
+ * virtually in math. When true, the decode thread wakes immediately and seeks
+ * to the live virtual timestamp before resuming normal playback.
+ * @param s       target VideoStream
+ * @param visible true when a consumer is actively presenting this video
+ */
+fn VideoStream_setDemand(VideoStream *s, bool visible);
+
+;;GETTER
+bool VideoStream_hasDemand(const VideoStream *s);
+
 ;;GETTER
 bool VideoStream_isPlaying(const VideoStream *s);
 ;;GETTER

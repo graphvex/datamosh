@@ -106,6 +106,7 @@ struct VideoStream {
     bool threadExited;
     bool stopRequested;
     bool playing;
+    bool demandVisible;
     bool loop;
     f32 rate;
     u64 clockAnchorWallUs;
