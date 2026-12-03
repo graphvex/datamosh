@@ -18,6 +18,6 @@
  * @param path NUL-terminated filesystem path to a video file
  * @return owned VideoDecoder instance, or nullptr on failure
  */
-VideoDecoder *VideoDecoder_avf(string path);
+VideoDecoder VideoDecoder_avf(string path);
 
 #endif

@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "stream/video_stream_internal.h"
 #include "nio/datamosh_memory.h"
 
@@ -77,750 +78,918 @@
  */
 
 ;;GETTER
-static MediaPool *VideoStream_poolField(const VideoStream *s)
+static MediaPool VideoStream_poolField(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).mediaPool;
+    if (!x || x == FREED)
+        { MediaPool empty; empty.id = 0u; empty.pointer = nullptr; return empty; }
+
+    return (*x).mediaPool;
 }
 
 ;;SETTER
-static fn VideoStream_setPoolField(VideoStream *s, MediaPool *p)
+static fn VideoStream_setPoolField(VideoStream s, MediaPool p)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).mediaPool = p;
+    (*x).mediaPool = p;
 }
 
 ;;GETTER
-static MediaArena *VideoStream_arenaSlot(const VideoStream *s, u32 slot)
+private MediaArena VideoStream_arenaSlot(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).mediaArenas[slot];
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT) {
+        MediaArena empty;
+        empty.id = 0u;
+        empty.pointer = nullptr;
+        return empty;
+    }
+
+    return (*x).mediaArenas[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setArenaSlot(VideoStream *s, u32 slot, MediaArena *a)
+static fn VideoStream_setArenaSlot(VideoStream s, u32 slot, MediaArena a)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).mediaArenas[slot] = a;
+    (*x).mediaArenas[slot] = a;
 }
 
 ;;GETTER
-static MediaArena *VideoStream_stagingArenaField(const VideoStream *s)
+static MediaArena VideoStream_stagingArenaField(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).stagingArena;
+    if (!x || x == FREED)
+        { MediaArena empty; empty.id = 0u; empty.pointer = nullptr; return empty; }
+
+    return (*x).stagingArena;
 }
 
 ;;SETTER
-static fn VideoStream_setStagingArenaField(VideoStream *s, MediaArena *a)
+static fn VideoStream_setStagingArenaField(VideoStream s, MediaArena a)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).stagingArena = a;
+    (*x).stagingArena = a;
 }
 
 ;;GETTER
-static VideoDecoder *VideoStream_decoderField(const VideoStream *s)
+static VideoDecoder VideoStream_decoderField(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).decoder;
+    if (!x || x == FREED)
+        { VideoDecoder empty; empty.id = 0u; empty.pointer = nullptr; return empty; }
+
+    return (*x).decoder;
 }
 
 ;;SETTER
-static fn VideoStream_setDecoderField(VideoStream *s, VideoDecoder *d)
+static fn VideoStream_setDecoderField(VideoStream s, VideoDecoder d)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).decoder = d;
+    (*x).decoder = d;
 }
 
 ;;GETTER
-static VideoStreamInfo VideoStream_infoField(const VideoStream *s)
+static VideoStreamInfo VideoStream_infoField(VideoStream s)
 {
     VideoStreamInfo empty;
     memset(&empty, 0, sizeof(VideoStreamInfo));
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return empty;
 
-    return (*s).info;
+    return (*x).info;
 }
 
 ;;SETTER
-static fn VideoStream_setInfoField(VideoStream *s, VideoStreamInfo info)
+static fn VideoStream_setInfoField(VideoStream s, VideoStreamInfo info)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).info = info;
+    (*x).info = info;
 }
 
 ;;GETTER
-static Graphics *VideoStream_graphicsField(const VideoStream *s)
+static Graphics VideoStream_graphicsField(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).graphics;
+    if (!x || x == FREED)
+        { Graphics empty; empty.id = 0u; empty.pointer = nullptr; return empty; }
+
+    return (*x).graphics;
 }
 
 ;;SETTER
-static fn VideoStream_setGraphicsField(VideoStream *s, Graphics *g)
+static fn VideoStream_setGraphicsField(VideoStream s, Graphics g)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).graphics = g;
+    (*x).graphics = g;
 }
 
 ;;GETTER
-static ImageArena *VideoStream_uploadArenaField(const VideoStream *s)
+static ImageArena VideoStream_uploadArenaField(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).uploadArena;
+    if (!x || x == FREED)
+        { ImageArena empty; empty.id = 0u; empty.pointer = nullptr; return empty; }
+
+    return (*x).uploadArena;
 }
 
 ;;SETTER
-static fn VideoStream_setUploadArenaField(VideoStream *s, ImageArena *a)
+static fn VideoStream_setUploadArenaField(VideoStream s, ImageArena a)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).uploadArena = a;
+    (*x).uploadArena = a;
 }
 
 ;;GETTER
-static GraphicsBackingImage *VideoStream_backingSlotMut(VideoStream *s, u32 slot)
+static GraphicsBackingImage *VideoStream_backingSlotMut(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return nullptr;
 
-    return &(*s).backingSlots[slot];
+    return &(*x).backingSlots[slot];
 }
 
 ;;GETTER
-static const GraphicsBackingImage *VideoStream_backingSlotConst(const VideoStream *s, u32 slot)
+static const GraphicsBackingImage *VideoStream_backingSlotConst(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return nullptr;
 
-    return &(*s).backingSlots[slot];
+    return &(*x).backingSlots[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setBackingSlot(VideoStream *s, u32 slot, GraphicsBackingImage img)
+static fn VideoStream_setBackingSlot(VideoStream s, u32 slot, GraphicsBackingImage img)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).backingSlots[slot] = img;
+    (*x).backingSlots[slot] = img;
 }
 
 ;;GETTER
-static GraphicsImage *VideoStream_uploadSlotMut(VideoStream *s, u32 slot)
+static GraphicsImage *VideoStream_uploadSlotMut(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return nullptr;
 
-    return &(*s).uploadSlots[slot];
+    return &(*x).uploadSlots[slot];
 }
 
 ;;GETTER
-static const GraphicsImage *VideoStream_uploadSlotConst(const VideoStream *s, u32 slot)
+static const GraphicsImage *VideoStream_uploadSlotConst(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return nullptr;
 
-    return &(*s).uploadSlots[slot];
+    return &(*x).uploadSlots[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setUploadSlot(VideoStream *s, u32 slot, GraphicsImage img)
+static fn VideoStream_setUploadSlot(VideoStream s, u32 slot, GraphicsImage img)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).uploadSlots[slot] = img;
+    (*x).uploadSlots[slot] = img;
 }
 
 ;;GETTER
-static MediaFrame VideoStream_mediaSlotField(const VideoStream *s, u32 slot)
+static MediaFrame VideoStream_mediaSlotField(VideoStream s, u32 slot)
 {
     MediaFrame empty;
     memset(&empty, 0, sizeof(MediaFrame));
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return empty;
 
-    return (*s).mediaSlots[slot];
+    return (*x).mediaSlots[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setMediaSlotField(VideoStream *s, u32 slot, MediaFrame f)
+static fn VideoStream_setMediaSlotField(VideoStream s, u32 slot, MediaFrame f)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).mediaSlots[slot] = f;
+    (*x).mediaSlots[slot] = f;
 }
 
 ;;GETTER
-static GraphicsBackingImage *VideoStream_stagedBackingMut(VideoStream *s)
+static GraphicsBackingImage *VideoStream_stagedBackingMut(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return nullptr;
 
-    return &(*s).stagedBacking;
+    return &(*x).stagedBacking;
 }
 
 ;;SETTER
-static fn VideoStream_setStagedBackingField(VideoStream *s, GraphicsBackingImage img)
+static fn VideoStream_setStagedBackingField(VideoStream s, GraphicsBackingImage img)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).stagedBacking = img;
+    (*x).stagedBacking = img;
 }
 
 ;;GETTER
-static MediaFrame VideoStream_stagedMediaField(const VideoStream *s)
+static MediaFrame VideoStream_stagedMediaField(VideoStream s)
 {
     MediaFrame empty;
     memset(&empty, 0, sizeof(MediaFrame));
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return empty;
 
-    return (*s).stagedMedia;
+    return (*x).stagedMedia;
 }
 
 ;;SETTER
-static fn VideoStream_setStagedMediaField(VideoStream *s, MediaFrame f)
+static fn VideoStream_setStagedMediaField(VideoStream s, MediaFrame f)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).stagedMedia = f;
+    (*x).stagedMedia = f;
 }
 
 ;;GETTER
-static u64 VideoStream_stagedPtsField(const VideoStream *s)
+static u64 VideoStream_stagedPtsField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).stagedPtsUs;
+    return (*x).stagedPtsUs;
 }
 
 ;;SETTER
-static fn VideoStream_setStagedPtsField(VideoStream *s, u64 ptsUs)
+static fn VideoStream_setStagedPtsField(VideoStream s, u64 ptsUs)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).stagedPtsUs = ptsUs;
+    (*x).stagedPtsUs = ptsUs;
 }
 
 ;;GETTER
-static bool VideoStream_hasStagedField(const VideoStream *s)
+static bool VideoStream_hasStagedField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).hasStaged;
+    return (*x).hasStaged;
 }
 
 ;;SETTER
-static fn VideoStream_setHasStagedField(VideoStream *s, bool v)
+static fn VideoStream_setHasStagedField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).hasStaged = v;
+    (*x).hasStaged = v;
 }
 
 ;;GETTER
-static bool VideoStream_stagedIsBackingField(const VideoStream *s)
+static bool VideoStream_stagedIsBackingField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).stagedIsBacking;
+    return (*x).stagedIsBacking;
 }
 
 ;;SETTER
-static fn VideoStream_setStagedIsBackingField(VideoStream *s, bool v)
+static fn VideoStream_setStagedIsBackingField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).stagedIsBacking = v;
+    (*x).stagedIsBacking = v;
 }
 
 ;;GETTER
-static bool VideoStream_slotIsBackingField(const VideoStream *s, u32 slot)
+static bool VideoStream_slotIsBackingField(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return false;
 
-    return (*s).slotIsBacking[slot];
+    return (*x).slotIsBacking[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setSlotIsBackingField(VideoStream *s, u32 slot, bool v)
+static fn VideoStream_setSlotIsBackingField(VideoStream s, u32 slot, bool v)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).slotIsBacking[slot] = v;
+    (*x).slotIsBacking[slot] = v;
 }
 
 ;;GETTER
-static u64 VideoStream_slotSeqField(const VideoStream *s, u32 slot)
+static u64 VideoStream_slotSeqField(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return 0u;
 
-    return (*s).slotSeq[slot];
+    return (*x).slotSeq[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setSlotSeqField(VideoStream *s, u32 slot, u64 seq)
+static fn VideoStream_setSlotSeqField(VideoStream s, u32 slot, u64 seq)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).slotSeq[slot] = seq;
+    (*x).slotSeq[slot] = seq;
 }
 
 ;;GETTER
-static u64 VideoStream_slotUploadedSeqField(const VideoStream *s, u32 slot)
+static u64 VideoStream_slotUploadedSeqField(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return 0u;
 
-    return (*s).slotUploadedSeq[slot];
+    return (*x).slotUploadedSeq[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setSlotUploadedSeqField(VideoStream *s, u32 slot, u64 seq)
+static fn VideoStream_setSlotUploadedSeqField(VideoStream s, u32 slot, u64 seq)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).slotUploadedSeq[slot] = seq;
+    (*x).slotUploadedSeq[slot] = seq;
 }
 
 ;;GETTER
-static u32 VideoStream_slotRefField(const VideoStream *s, u32 slot)
+static u32 VideoStream_slotRefField(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return 0u;
 
-    return (*s).slotRefCount[slot];
+    return (*x).slotRefCount[slot];
 }
 
 ;;SETTER
-static fn VideoStream_setSlotRefField(VideoStream *s, u32 slot, u32 rc)
+static fn VideoStream_setSlotRefField(VideoStream s, u32 slot, u32 rc)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return;
 
-    (*s).slotRefCount[slot] = rc;
+    (*x).slotRefCount[slot] = rc;
 }
 
 ;;GETTER
-static u32 VideoStream_frontSlotField(const VideoStream *s)
+static u32 VideoStream_frontSlotField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).frontSlot;
+    return (*x).frontSlot;
 }
 
 ;;SETTER
-static fn VideoStream_setFrontSlotField(VideoStream *s, u32 slot)
+static fn VideoStream_setFrontSlotField(VideoStream s, u32 slot)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).frontSlot = slot & 1u;
+    (*x).frontSlot = slot & 1u;
 }
 
 ;;GETTER
-static u64 VideoStream_frontSeqField(const VideoStream *s)
+static u64 VideoStream_frontSeqField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).frontSeq;
+    return (*x).frontSeq;
 }
 
 ;;SETTER
-static fn VideoStream_setFrontSeqField(VideoStream *s, u64 seq)
+static fn VideoStream_setFrontSeqField(VideoStream s, u64 seq)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).frontSeq = seq;
+    (*x).frontSeq = seq;
 }
 
 ;;GETTER
-static bool VideoStream_hasFrameField(const VideoStream *s)
+static bool VideoStream_hasFrameField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).hasFrame;
+    return (*x).hasFrame;
 }
 
 ;;SETTER
-static fn VideoStream_setHasFrameField(VideoStream *s, bool v)
+static fn VideoStream_setHasFrameField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).hasFrame = v;
+    (*x).hasFrame = v;
 }
 
 ;;GETTER
-static bool VideoStream_usingBackingField(const VideoStream *s)
+static bool VideoStream_usingBackingField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).usingBacking;
+    return (*x).usingBacking;
 }
 
 ;;SETTER
-static fn VideoStream_setUsingBackingField(VideoStream *s, bool v)
+static fn VideoStream_setUsingBackingField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).usingBacking = v;
+    (*x).usingBacking = v;
 }
 
 ;;GETTER
-static VideoStreamFrameReadyFn VideoStream_onFrameReadyCbField(const VideoStream *s)
+static VideoStreamFrameReadyFn VideoStream_onFrameReadyCbField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return nullptr;
 
-    return (*s).onFrameReadyCb;
+    return (*x).onFrameReadyCb;
 }
 
 ;;GETTER
-static any VideoStream_onFrameReadyUdField(const VideoStream *s)
+static any VideoStream_onFrameReadyUdField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return nullptr;
 
-    return (*s).onFrameReadyUd;
+    return (*x).onFrameReadyUd;
 }
 
 ;;SETTER
-static fn VideoStream_setOnFrameReadyFields(VideoStream *s, VideoStreamFrameReadyFn cb, any ud)
+static fn VideoStream_setOnFrameReadyFields(VideoStream s, VideoStreamFrameReadyFn cb, any ud)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).onFrameReadyCb = cb;
-    (*s).onFrameReadyUd = ud;
+    (*x).onFrameReadyCb = cb;
+    (*x).onFrameReadyUd = ud;
 }
 
 ;;GETTER
-static thread *VideoStream_threadPtr(VideoStream *s)
+static thread *VideoStream_threadPtr(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return nullptr;
 
-    return &(*s).decodeThread;
+    return &(*x).decodeThread;
 }
 
 ;;GETTER
-static pthread_mutex_t *VideoStream_lockPtr(VideoStream *s)
+static pthread_mutex_t *VideoStream_lockPtr(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return nullptr;
 
-    return &(*s).lock;
+    return &(*x).lock;
 }
 
 ;;GETTER
-static pthread_cond_t *VideoStream_condPtr(VideoStream *s)
+static pthread_cond_t *VideoStream_condPtr(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return nullptr;
 
-    return &(*s).cond;
+    return &(*x).cond;
 }
 
 ;;GETTER
-static bool VideoStream_threadRunningField(const VideoStream *s)
+static bool VideoStream_threadRunningField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).threadRunning;
+    return (*x).threadRunning;
 }
 
 ;;SETTER
-static fn VideoStream_setThreadRunningField(VideoStream *s, bool v)
+static fn VideoStream_setThreadRunningField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).threadRunning = v;
+    (*x).threadRunning = v;
 }
 
 ;;GETTER
-static bool VideoStream_threadExitedField(const VideoStream *s)
+static bool VideoStream_threadExitedField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return true;
 
-    return (*s).threadExited;
+    return (*x).threadExited;
 }
 
 ;;SETTER
-static fn VideoStream_setThreadExitedField(VideoStream *s, bool v)
+static fn VideoStream_setThreadExitedField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).threadExited = v;
+    (*x).threadExited = v;
 }
 
 ;;GETTER
-static bool VideoStream_stopRequestedField(const VideoStream *s)
+static bool VideoStream_stopRequestedField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return true;
 
-    return (*s).stopRequested;
+    return (*x).stopRequested;
 }
 
 ;;SETTER
-static fn VideoStream_setStopRequestedField(VideoStream *s, bool v)
+static fn VideoStream_setStopRequestedField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).stopRequested = v;
+    (*x).stopRequested = v;
 }
 
 ;;GETTER
-static bool VideoStream_demandField(const VideoStream *s)
+static bool VideoStream_demandField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return true;
 
-    return (*s).demandVisible;
+    return (*x).demandVisible;
 }
 
 ;;SETTER
-static fn VideoStream_setDemandField(VideoStream *s, bool visible)
+static fn VideoStream_setDemandField(VideoStream s, bool visible)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).demandVisible = visible;
+    (*x).demandVisible = visible;
 }
 
 ;;GETTER
-static bool VideoStream_playingField(const VideoStream *s)
+static bool VideoStream_playingField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).playing;
+    return (*x).playing;
 }
 
 ;;SETTER
-static fn VideoStream_setPlayingField(VideoStream *s, bool v)
+static fn VideoStream_setPlayingField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).playing = v;
+    (*x).playing = v;
 }
 
 ;;GETTER
-static bool VideoStream_loopField(const VideoStream *s)
+static bool VideoStream_loopField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).loop;
+    return (*x).loop;
 }
 
 ;;SETTER
-static fn VideoStream_setLoopField(VideoStream *s, bool v)
+static fn VideoStream_setLoopField(VideoStream s, bool v)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).loop = v;
+    (*x).loop = v;
 }
 
 ;;GETTER
-static f32 VideoStream_rateField(const VideoStream *s)
+static f32 VideoStream_rateField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 1.0f;
 
-    return (*s).rate;
+    return (*x).rate;
 }
 
 ;;SETTER
-static fn VideoStream_setRateField(VideoStream *s, f32 rate)
+static fn VideoStream_setRateField(VideoStream s, f32 rate)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).rate = rate;
+    (*x).rate = rate;
 }
 
 ;;GETTER
-static u64 VideoStream_anchorWallField(const VideoStream *s)
+static u64 VideoStream_anchorWallField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).clockAnchorWallUs;
+    return (*x).clockAnchorWallUs;
 }
 
 ;;GETTER
-static u64 VideoStream_anchorPtsField(const VideoStream *s)
+static u64 VideoStream_anchorPtsField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).clockAnchorPtsUs;
+    return (*x).clockAnchorPtsUs;
 }
 
 ;;SETTER
-static fn VideoStream_setAnchorFields(VideoStream *s, u64 wallUs, u64 ptsUs)
+static fn VideoStream_setAnchorFields(VideoStream s, u64 wallUs, u64 ptsUs)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).clockAnchorWallUs = wallUs;
-    (*s).clockAnchorPtsUs = ptsUs;
+    (*x).clockAnchorWallUs = wallUs;
+    (*x).clockAnchorPtsUs = ptsUs;
 }
 
 ;;GETTER
-static u64 VideoStream_positionField(const VideoStream *s)
+static u64 VideoStream_positionField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).positionUs;
+    return (*x).positionUs;
 }
 
 ;;SETTER
-static fn VideoStream_setPositionField(VideoStream *s, u64 posUs)
+static fn VideoStream_setPositionField(VideoStream s, u64 posUs)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).positionUs = posUs;
+    (*x).positionUs = posUs;
 }
 
 ;;GETTER
-static u64 VideoStream_durationField(const VideoStream *s)
+static u64 VideoStream_durationField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).durationUs;
+    return (*x).durationUs;
 }
 
 ;;SETTER
-static fn VideoStream_setDurationField(VideoStream *s, u64 durUs)
+static fn VideoStream_setDurationField(VideoStream s, u64 durUs)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).durationUs = durUs;
+    (*x).durationUs = durUs;
 }
 
 ;;GETTER
-static u64 VideoStream_lastPtsField(const VideoStream *s)
+static u64 VideoStream_lastPtsField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).lastDecodedPtsUs;
+    return (*x).lastDecodedPtsUs;
 }
 
 ;;SETTER
-static fn VideoStream_setLastPtsField(VideoStream *s, u64 ptsUs)
+static fn VideoStream_setLastPtsField(VideoStream s, u64 ptsUs)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).lastDecodedPtsUs = ptsUs;
+    (*x).lastDecodedPtsUs = ptsUs;
 }
 
 ;;GETTER
-static bool VideoStream_hasPendingSeekField(const VideoStream *s)
+static bool VideoStream_hasPendingSeekField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return false;
 
-    return (*s).hasPendingSeek;
+    return (*x).hasPendingSeek;
 }
 
 ;;GETTER
-static u64 VideoStream_pendingSeekField(const VideoStream *s)
+static u64 VideoStream_pendingSeekField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).pendingSeekUs;
+    return (*x).pendingSeekUs;
 }
 
 ;;SETTER
-static fn VideoStream_setPendingSeekField(VideoStream *s, bool pending, u64 targetUs)
+static fn VideoStream_setPendingSeekField(VideoStream s, bool pending, u64 targetUs)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).hasPendingSeek = pending;
-    (*s).pendingSeekUs = targetUs;
+    (*x).hasPendingSeek = pending;
+    (*x).pendingSeekUs = targetUs;
 }
 
 ;;GETTER
-static u64 VideoStream_ffFramesField(const VideoStream *s)
+static u64 VideoStream_ffFramesField(VideoStream s)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*s).fastForwardFrames;
+    return (*x).fastForwardFrames;
 }
 
 ;;SETTER
-static fn VideoStream_setFfFramesField(VideoStream *s, u64 count)
+static fn VideoStream_setFfFramesField(VideoStream s, u64 count)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).fastForwardFrames = count;
+    (*x).fastForwardFrames = count;
 }
 
 static u64 streamMonotonicUs()
@@ -867,9 +1036,9 @@ static u64 streamFrameStepUs(VideoStreamInfo info)
     return step;
 }
 
-static u64 streamLivePositionLocked(const VideoStream *s, u64 nowUs)
+static u64 streamLivePositionLocked(VideoStream s, u64 nowUs)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return 0u;
 
     if (!VideoStream_playingField(s))
@@ -887,17 +1056,17 @@ static u64 streamLivePositionLocked(const VideoStream *s, u64 nowUs)
     return posUs;
 }
 
-static bool streamCanUseBacking(const Graphics *g, const VideoDecoder *dec)
+static bool streamCanUseBacking(Graphics g, VideoDecoder dec)
 {
-    if (!g || !dec)
+    if (!g.pointer || g.pointer == FREED || !dec.pointer || dec.pointer == FREED)
         return false;
 
     return Graphics_supportsDirectSurface(g) && VideoDecoder_supportsBacking(dec);
 }
 
-static fn streamClearStaged(VideoStream *s)
+static fn streamClearStaged(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     GraphicsBackingImage *sb = VideoStream_stagedBackingMut(s);
@@ -912,9 +1081,9 @@ static fn streamClearStaged(VideoStream *s)
     VideoStream_setHasStagedField(s, false);
 }
 
-static fn streamReleaseBackingSlots(VideoStream *s)
+static fn streamReleaseBackingSlots(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     streamClearStaged(s);
@@ -927,15 +1096,15 @@ static fn streamReleaseBackingSlots(VideoStream *s)
     }
 }
 
-static fn streamReleaseUploadSlots(VideoStream *s)
+static fn streamReleaseUploadSlots(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
-    ImageArena *arena = VideoStream_uploadArenaField(s);
+    ImageArena arena = VideoStream_uploadArenaField(s);
     for (u32 i = 0u; i < VIDEO_STREAM_SLOT_COUNT; i++) {
         const GraphicsImage *u = VideoStream_uploadSlotConst(s, i);
-        if (u && GraphicsImage_isValid(u) && arena)
+        if (u && GraphicsImage_isValid(u) && arena.pointer && arena.pointer != FREED)
             ImageArena_free(arena, GraphicsImage_data(u));
 
         VideoStream_setUploadSlot(s, i, GraphicsImage());
@@ -943,9 +1112,9 @@ static fn streamReleaseUploadSlots(VideoStream *s)
     }
 }
 
-static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 width, u32 height)
+static bool streamEnsureMediaCapacity(VideoStream s, MediaPixelFormat fmt, u32 width, u32 height)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return false;
 
     bytes needFrame = MediaPixelFormat_frameBytes(fmt, width, height, nullptr);
@@ -953,30 +1122,30 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
     if (wantCap < VIDEO_STREAM_POOL_BYTES)
         wantCap = VIDEO_STREAM_POOL_BYTES;
 
-    MediaPool *pool = VideoStream_poolField(s);
-    MediaArena *a0 = VideoStream_arenaSlot(s, 0u);
-    MediaArena *a1 = VideoStream_arenaSlot(s, 1u);
-    MediaArena *aStage = VideoStream_stagingArenaField(s);
-    if (pool && a0 && a1 && aStage &&
+    MediaPool pool = VideoStream_poolField(s);
+    MediaArena a0 = VideoStream_arenaSlot(s, 0u);
+    MediaArena a1 = VideoStream_arenaSlot(s, 1u);
+    MediaArena aStage = VideoStream_stagingArenaField(s);
+    if (pool.pointer && pool.pointer != FREED && a0.pointer && a0.pointer != FREED && a1.pointer && a1.pointer != FREED && aStage.pointer && aStage.pointer != FREED &&
         MediaArena_capacityBytes(a0) >= needFrame &&
         MediaArena_capacityBytes(a1) >= needFrame &&
         MediaArena_capacityBytes(aStage) >= needFrame) {
         return true;
     }
 
-    MediaPool *nextPool = MediaPool(wantCap);
-    if (!nextPool)
+    MediaPool nextPool = MediaPool(wantCap);
+    if (!nextPool.pointer || nextPool.pointer == FREED)
         return false;
 
     bytes sliceCap = (MediaPool_capacityBytes(nextPool) / 3u) & ~(bytes) (MEDIA_POOL_ALIGN - 1u);
-    MediaArena *nextA0 = MediaArena(nextPool, sliceCap);
-    MediaArena *nextA1 = MediaArena(nextPool, sliceCap);
-    MediaArena *nextStage = MediaArena(nextPool, sliceCap);
-    if (!nextA0 || !nextA1 || !nextStage) {
-        MediaArena_destroy(nextA0);
-        MediaArena_destroy(nextA1);
-        MediaArena_destroy(nextStage);
-        MediaPool_destroy(nextPool);
+    MediaArena nextA0 = MediaArena(nextPool, sliceCap);
+    MediaArena nextA1 = MediaArena(nextPool, sliceCap);
+    MediaArena nextStage = MediaArena(nextPool, sliceCap);
+    if (!nextA0.pointer || nextA0.pointer == FREED || !nextA1.pointer || nextA1.pointer == FREED || !nextStage.pointer || nextStage.pointer == FREED) {
+        MediaArena_destroy(&nextA0);
+        MediaArena_destroy(&nextA1);
+        MediaArena_destroy(&nextStage);
+        MediaPool_destroy(&nextPool);
         return false;
     }
 
@@ -988,17 +1157,17 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
     VideoStream_setStagedMediaField(s, emptyFrame);
     VideoStream_setHasFrameField(s, false);
 
-    if (a0)
-        MediaArena_destroy(a0);
+    if (a0.pointer && a0.pointer != FREED)
+        MediaArena_destroy(&a0);
 
-    if (a1)
-        MediaArena_destroy(a1);
+    if (a1.pointer && a1.pointer != FREED)
+        MediaArena_destroy(&a1);
 
-    if (aStage)
-        MediaArena_destroy(aStage);
+    if (aStage.pointer && aStage.pointer != FREED)
+        MediaArena_destroy(&aStage);
 
-    if (pool)
-        MediaPool_destroy(pool);
+    if (pool.pointer && pool.pointer != FREED)
+        MediaPool_destroy(&pool);
 
     VideoStream_setPoolField(s, nextPool);
     VideoStream_setArenaSlot(s, 0u, nextA0);
@@ -1007,9 +1176,9 @@ static bool streamEnsureMediaCapacity(VideoStream *s, MediaPixelFormat fmt, u32 
     return true;
 }
 
-static bool streamSelectWriteSlotLocked(const VideoStream *s, u32 *outSlot)
+static bool streamSelectWriteSlotLocked(VideoStream s, u32 *outSlot)
 {
-    if (!s || !outSlot)
+    if (!s.pointer || s.pointer == FREED || !outSlot)
         return false;
 
     u32 front = VideoStream_frontSlotField(s);
@@ -1025,14 +1194,14 @@ static bool streamSelectWriteSlotLocked(const VideoStream *s, u32 *outSlot)
     return false;
 }
 
-static bool streamUploadSlotLocked(VideoStream *s, u32 slot)
+static bool streamUploadSlotLocked(VideoStream s, u32 slot)
 {
-    if (!s || slot >= VIDEO_STREAM_SLOT_COUNT)
+    if (!s.pointer || s.pointer == FREED || slot >= VIDEO_STREAM_SLOT_COUNT)
         return false;
 
-    Graphics *g = VideoStream_graphicsField(s);
-    ImageArena *arena = VideoStream_uploadArenaField(s);
-    if (!g || !arena)
+    Graphics g = VideoStream_graphicsField(s);
+    ImageArena arena = VideoStream_uploadArenaField(s);
+    if (!g.pointer || g.pointer == FREED || !arena.pointer || arena.pointer == FREED)
         return false;
 
     MediaFrame frame = VideoStream_mediaSlotField(s, slot);
@@ -1068,8 +1237,8 @@ static bool streamUploadSlotLocked(VideoStream *s, u32 slot)
         slotImg = VideoStream_uploadSlotMut(s, slot);
     }
 
-    const ImagePool *pool = ImageArena_pool(arena);
-    if (!pool)
+    ImagePool pool = ImageArena_pool(arena);
+    if (!pool.pointer || pool.pointer == FREED)
         pool = Graphics_pool(g);
 
     u8 *dst = (u8*) ImageMemory_map(pool, GraphicsImage_data(slotImg));
@@ -1113,9 +1282,9 @@ static fn streamNotifyFrameReady(VideoStreamFrameReadyFn cb, any ud)
         cb(ud);
 }
 
-static bool streamPublishBacking(VideoStream *s, GraphicsBackingImage backing, u64 ptsUs)
+static bool streamPublishBacking(VideoStream s, GraphicsBackingImage backing, u64 ptsUs)
 {
-    if (!s || !GraphicsBackingImage_isValid(&backing))
+    if (!s.pointer || s.pointer == FREED || !GraphicsBackingImage_isValid(&backing))
         return false;
 
     GraphicsBackingImage stale = GraphicsBackingImage();
@@ -1154,9 +1323,9 @@ static bool streamPublishBacking(VideoStream *s, GraphicsBackingImage backing, u
     return true;
 }
 
-static bool streamPublishStagedMedia(VideoStream *s, MediaFrame frame)
+static bool streamPublishStagedMedia(VideoStream s, MediaFrame frame)
 {
-    if (!s || !MediaFrame_isValid(&frame))
+    if (!s.pointer || s.pointer == FREED || !MediaFrame_isValid(&frame))
         return false;
 
     VideoStreamFrameReadyFn cb = nullptr;
@@ -1169,8 +1338,8 @@ static bool streamPublishStagedMedia(VideoStream *s, MediaFrame frame)
         return false;
     }
 
-    MediaArena *oldSlotArena = VideoStream_arenaSlot(s, slot);
-    MediaArena *readyStageArena = VideoStream_stagingArenaField(s);
+    MediaArena oldSlotArena = VideoStream_arenaSlot(s, slot);
+    MediaArena readyStageArena = VideoStream_stagingArenaField(s);
     VideoStream_setArenaSlot(s, slot, readyStageArena);
     VideoStream_setStagingArenaField(s, oldSlotArena);
 
@@ -1191,15 +1360,15 @@ static bool streamPublishStagedMedia(VideoStream *s, MediaFrame frame)
     return true;
 }
 
-static bool streamDecodeToStaging(VideoStream *s, VideoDecoder *dec, Graphics *g,
+static bool streamDecodeToStaging(VideoStream s, VideoDecoder dec, Graphics g,
                                   bool useBacking,
                                   GraphicsBackingImage *outBacking, MediaFrame *outMedia,
                                   u64 *outPtsUs)
 {
-    if (!s || !dec)
+    if (!s.pointer || s.pointer == FREED || !dec.pointer || dec.pointer == FREED)
         return false;
 
-    if (useBacking && g) {
+    if (useBacking && g.pointer && g.pointer != FREED) {
         u64 ptsUs = 0u;
         u32 idx = 0u;
         GraphicsBackingImage backing = GraphicsBackingImage();
@@ -1215,8 +1384,8 @@ static bool streamDecodeToStaging(VideoStream *s, VideoDecoder *dec, Graphics *g
         return false;
     }
 
-    MediaArena *stage = VideoStream_stagingArenaField(s);
-    if (!stage)
+    MediaArena stage = VideoStream_stagingArenaField(s);
+    if (!stage.pointer || stage.pointer == FREED)
         return false;
 
     MediaArena_reset(stage);
@@ -1234,7 +1403,7 @@ static bool streamDecodeToStaging(VideoStream *s, VideoDecoder *dec, Graphics *g
     return true;
 }
 
-static bool streamFastForward(VideoStream *s, VideoDecoder *dec, Graphics *g,
+static bool streamFastForward(VideoStream s, VideoDecoder dec, Graphics g,
                               bool useBacking, u64 targetUs, u64 stepUs)
 {
     GraphicsBackingImage lastBacking = GraphicsBackingImage();
@@ -1301,9 +1470,9 @@ static bool streamFastForward(VideoStream *s, VideoDecoder *dec, Graphics *g,
     return ffDecoded > 0u;
 }
 
-static bool streamFlipStaged(VideoStream *s)
+static bool streamFlipStaged(VideoStream s)
 {
-    if (!s || !VideoStream_hasStagedField(s))
+    if (!s.pointer || s.pointer == FREED || !VideoStream_hasStagedField(s))
         return false;
 
     bool ok = false;
@@ -1324,9 +1493,11 @@ static bool streamFlipStaged(VideoStream *s)
 
 static any videoStreamDecodeLoop(any arg)
 {
-    VideoStream *s = (VideoStream*) arg;
-    if (!s)
+    if (!arg)
         return nullptr;
+    VideoStream s;
+    s.id = TYPE_BYTE_ARRAY;
+    s.pointer = (VideoStreamData*) arg;
 
     for (;;) {
         pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -1341,15 +1512,15 @@ static any videoStreamDecodeLoop(any arg)
             bool hasWork = VideoStream_hasPendingSeekField(s) ||
                            (VideoStream_playingField(s) &&
                             VideoStream_demandField(s) &&
-                            VideoStream_decoderField(s) != nullptr);
+                            VideoStream_decoderField(s).pointer != nullptr);
             if (hasWork)
                 break;
 
             pthread_cond_wait(VideoStream_condPtr(s), VideoStream_lockPtr(s));
         }
 
-        VideoDecoder *dec = VideoStream_decoderField(s);
-        Graphics *g = VideoStream_graphicsField(s);
+        VideoDecoder dec = VideoStream_decoderField(s);
+        Graphics g = VideoStream_graphicsField(s);
         bool useBacking = streamCanUseBacking(g, dec);
         bool doSeek = VideoStream_hasPendingSeekField(s);
         u64 seekTarget = VideoStream_pendingSeekField(s);
@@ -1364,7 +1535,7 @@ static any videoStreamDecodeLoop(any arg)
         bool hasFrame = VideoStream_hasFrameField(s);
         pthread_mutex_unlock(VideoStream_lockPtr(s));
 
-        if (!dec)
+        if (!dec.pointer || dec.pointer == FREED)
             continue;
 
         if (doSeek) {
@@ -1527,9 +1698,9 @@ static any videoStreamDecodeLoop(any arg)
     }
 }
 
-static fn videoStreamStopThread(VideoStream *s)
+static fn videoStreamStopThread(VideoStream s)
 {
-    if (!s || !VideoStream_threadRunningField(s))
+    if (!s.pointer || s.pointer == FREED || !VideoStream_threadRunningField(s))
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -1558,14 +1729,14 @@ static fn videoStreamStopThread(VideoStream *s)
     VideoStream_setThreadExitedField(s, false);
 }
 
-static bool videoStreamStartThread(VideoStream *s)
+static bool videoStreamStartThread(VideoStream s)
 {
-    if (!s || VideoStream_threadRunningField(s))
+    if (!s.pointer || s.pointer == FREED || VideoStream_threadRunningField(s))
         return true;
 
     VideoStream_setStopRequestedField(s, false);
     VideoStream_setThreadExitedField(s, false);
-    if (pthread_create(VideoStream_threadPtr(s), nullptr, videoStreamDecodeLoop, s) != 0)
+    if (pthread_create(VideoStream_threadPtr(s), nullptr, videoStreamDecodeLoop, s.pointer) != 0)
         return false;
 
     VideoStream_setThreadRunningField(s, true);
@@ -1573,45 +1744,63 @@ static bool videoStreamStartThread(VideoStream *s)
 }
 
 ;;GETTER
-static Timer *VideoStream_timerRaw(const VideoStream *s)
+static Timer VideoStream_timerRaw(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).timer;
+    if (!x || x == FREED)
+        return Timer_zero();
+
+    return (*x).timer;
 }
 
 ;;SETTER
-static fn VideoStream_setTimerField(VideoStream *s, Timer *t)
+static fn VideoStream_setTimerField(VideoStream s, Timer t)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).timer = t;
+    (*x).timer = t;
 }
 
 ;;CONSTRUCTOR
-VideoStream *VideoStream_0()
+VideoStream VideoStream_0()
 {
-    VideoStream *s = (VideoStream*) MemoryArena_alloc(Datamosh_arena(), 0, sizeof(VideoStream));
-    if (!s)
-        return nullptr;
+    VideoStream empty;
+    empty.id = 0u;
+    empty.pointer = nullptr;
 
-    memset(s, 0, sizeof(VideoStream));
-    MediaPool *pool = MediaPool(VIDEO_STREAM_POOL_BYTES);
-    bytes sliceCap = pool
+    VideoStreamData *data = (VideoStreamData*) MemoryArena_alloc(Datamosh_arena(), TYPE_BYTE_ARRAY, sizeof(VideoStreamData));
+    if (!data)
+        return empty;
+
+    memset(data, 0, sizeof(VideoStreamData));
+    VideoStream s;
+    s.id = TYPE_BYTE_ARRAY;
+    s.pointer = data;
+
+    MediaPool pool = MediaPool(VIDEO_STREAM_POOL_BYTES);
+    bytes sliceCap = (pool.pointer && pool.pointer != FREED)
         ? ((MediaPool_capacityBytes(pool) / 3u) & ~(bytes) (MEDIA_POOL_ALIGN - 1u))
         : 0u;
-    MediaArena *a0 = pool ? MediaArena(pool, sliceCap) : nullptr;
-    MediaArena *a1 = pool ? MediaArena(pool, sliceCap) : nullptr;
-    MediaArena *aStage = pool ? MediaArena(pool, sliceCap) : nullptr;
-    if (!pool || !a0 || !a1 || !aStage) {
-        MediaArena_destroy(a0);
-        MediaArena_destroy(a1);
-        MediaArena_destroy(aStage);
-        MediaPool_destroy(pool);
-        MemoryArena_free(Datamosh_arena(), s);
-        return nullptr;
+    MediaArena emptyArena;
+    emptyArena.id = 0u;
+    emptyArena.pointer = nullptr;
+    MediaArena a0 = (pool.pointer && pool.pointer != FREED) ? MediaArena(pool, sliceCap) : emptyArena;
+    MediaArena a1 = (pool.pointer && pool.pointer != FREED) ? MediaArena(pool, sliceCap) : emptyArena;
+    MediaArena aStage = (pool.pointer && pool.pointer != FREED) ? MediaArena(pool, sliceCap) : emptyArena;
+    if (!pool.pointer || pool.pointer == FREED ||
+        !a0.pointer || a0.pointer == FREED ||
+        !a1.pointer || a1.pointer == FREED ||
+        !aStage.pointer || aStage.pointer == FREED) {
+        MediaArena_destroy(&a0);
+        MediaArena_destroy(&a1);
+        MediaArena_destroy(&aStage);
+        MediaPool_destroy(&pool);
+        Object_free(s);
+        return empty;
     }
 
     pthread_mutex_init(VideoStream_lockPtr(s), nullptr);
@@ -1623,8 +1812,8 @@ VideoStream *VideoStream_0()
     VideoStream_setStagingArenaField(s, aStage);
     VideoStream_setRateField(s, 1.0f);
     VideoStream_setLoopField(s, true);
-    Timer *t = Timer(60.0);
-    if (t) {
+    Timer t = Timer(60.0);
+    if (t.pointer && t.pointer != FREED) {
         Timer_setPaused(t, true);
         VideoStream_setTimerField(s, t);
     }
@@ -1633,21 +1822,25 @@ VideoStream *VideoStream_0()
 
 ;;DECONSTRUCT
 ;;GETTER
-static vthread VideoStream_gpuThreadRaw(const VideoStream *s)
+static vthread VideoStream_gpuThreadRaw(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    VideoStreamData *x = s.pointer;
 
-    return (*s).gpuThread;
+    if (!x || x == FREED)
+        { vthread empty; empty.id = 0u; empty.pointer = nullptr; return empty; }
+
+    return (*x).gpuThread;
 }
 
 ;;SETTER
-static fn VideoStream_setGpuThread(VideoStream *s, vthread vt)
+static fn VideoStream_setGpuThread(VideoStream s, vthread vt)
 {
-    if (!s)
+    VideoStreamData *x = s.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*s).gpuThread = vt;
+    (*x).gpuThread = vt;
 }
 
 fn VideoStream_destroy(VideoStream *s)
@@ -1655,57 +1848,73 @@ fn VideoStream_destroy(VideoStream *s)
     if (!s)
         return;
 
-    Timer *oldTimer = VideoStream_timerRaw(s);
-    if (oldTimer) {
-        VideoStream_setTimerField(s, nullptr);
-        Timer_destroy(oldTimer);
+    VideoStream handle = *s;
+    if (!handle.pointer || handle.pointer == FREED)
+        return;
+
+    Timer oldTimer = VideoStream_timerRaw(handle);
+    if (oldTimer.pointer && oldTimer.pointer != FREED) {
+        VideoStream_setTimerField(handle, Timer_zero());
+        (discard) Timer_destroy(oldTimer);
     }
 
-    vthread oldVt = VideoStream_gpuThreadRaw(s);
-    if (oldVt) {
-        VideoStream_setGpuThread(s, nullptr);
-        vthread_destroy(oldVt);
+    vthread oldVt = VideoStream_gpuThreadRaw(handle);
+    if (oldVt.pointer && oldVt.pointer != FREED) {
+        vthread emptyVt;
+        emptyVt.id = 0u;
+        emptyVt.pointer = nullptr;
+        VideoStream_setGpuThread(handle, emptyVt);
+        vthread_destroy(&oldVt);
     }
 
-    videoStreamStopThread(s);
+    videoStreamStopThread(handle);
 
-    VideoDecoder *dec = VideoStream_decoderField(s);
-    if (dec) {
-        VideoDecoder_destroy(dec);
-        VideoStream_setDecoderField(s, nullptr);
+    VideoDecoder dec = VideoStream_decoderField(handle);
+    if (dec.pointer && dec.pointer != FREED) {
+        VideoDecoder_destroy(&dec);
+        VideoDecoder emptyDec;
+        emptyDec.id = 0u;
+        emptyDec.pointer = nullptr;
+        VideoStream_setDecoderField(handle, emptyDec);
     }
 
-    streamReleaseBackingSlots(s);
-    streamReleaseUploadSlots(s);
+    streamReleaseBackingSlots(handle);
+    streamReleaseUploadSlots(handle);
 
+    MediaArena emptyArena;
+    emptyArena.id = 0u;
+    emptyArena.pointer = nullptr;
     for (u32 i = 0u; i < VIDEO_STREAM_SLOT_COUNT; i++) {
-        MediaArena *arena = VideoStream_arenaSlot(s, i);
-        if (arena) {
-            MediaArena_destroy(arena);
-            VideoStream_setArenaSlot(s, i, nullptr);
+        MediaArena arena = VideoStream_arenaSlot(handle, i);
+        if (arena.pointer && arena.pointer != FREED) {
+            MediaArena_destroy(&arena);
+            VideoStream_setArenaSlot(handle, i, emptyArena);
         }
     }
 
-    MediaArena *stage = VideoStream_stagingArenaField(s);
-    if (stage) {
-        MediaArena_destroy(stage);
-        VideoStream_setStagingArenaField(s, nullptr);
+    MediaArena stage = VideoStream_stagingArenaField(handle);
+    if (stage.pointer && stage.pointer != FREED) {
+        MediaArena_destroy(&stage);
+        VideoStream_setStagingArenaField(handle, emptyArena);
     }
 
-    MediaPool *pool = VideoStream_poolField(s);
-    if (pool) {
-        MediaPool_destroy(pool);
-        VideoStream_setPoolField(s, nullptr);
+    MediaPool pool = VideoStream_poolField(handle);
+    if (pool.pointer && pool.pointer != FREED) {
+        MediaPool_destroy(&pool);
+        MediaPool emptyPool;
+        emptyPool.id = 0u;
+        emptyPool.pointer = nullptr;
+        VideoStream_setPoolField(handle, emptyPool);
     }
 
-    pthread_cond_destroy(VideoStream_condPtr(s));
-    pthread_mutex_destroy(VideoStream_lockPtr(s));
-    MemoryArena_free(Datamosh_arena(), s);
+    pthread_cond_destroy(VideoStream_condPtr(handle));
+    pthread_mutex_destroy(VideoStream_lockPtr(handle));
+    Object_free(*s);
 }
 
-fn VideoStream_setOnFrameReady(VideoStream *s, VideoStreamFrameReadyFn cb, any userdata)
+fn VideoStream_setOnFrameReady(VideoStream s, VideoStreamFrameReadyFn cb, any userdata)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -1713,43 +1922,43 @@ fn VideoStream_setOnFrameReady(VideoStream *s, VideoStreamFrameReadyFn cb, any u
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
-fn VideoStream_bindGraphics(VideoStream *s, Graphics *g, ImageArena *uploadArena)
+fn VideoStream_bindGraphics(VideoStream s, Graphics g, ImageArena uploadArena)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     bool wasRunning = VideoStream_threadRunningField(s);
-    if (wasRunning && VideoStream_graphicsField(s) != g)
+    if (wasRunning && VideoStream_graphicsField(s).pointer != g.pointer)
         videoStreamStopThread(s);
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
-    if (VideoStream_graphicsField(s) != g)
+    if (VideoStream_graphicsField(s).pointer != g.pointer)
         streamReleaseBackingSlots(s);
 
-    if (VideoStream_graphicsField(s) != g || VideoStream_uploadArenaField(s) != uploadArena)
+    if (VideoStream_graphicsField(s).pointer != g.pointer || VideoStream_uploadArenaField(s).pointer != uploadArena.pointer)
         streamReleaseUploadSlots(s);
 
     VideoStream_setGraphicsField(s, g);
     VideoStream_setUploadArenaField(s, uploadArena);
-    VideoDecoder *dec = VideoStream_decoderField(s);
+    VideoDecoder dec = VideoStream_decoderField(s);
     VideoStream_setUsingBackingField(s, streamCanUseBacking(g, dec));
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 
-    if (wasRunning && dec)
+    if (wasRunning && dec.pointer && dec.pointer != FREED)
         (discard) videoStreamStartThread(s);
 }
 
-bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
+bool VideoStream_openDecoder(VideoStream s, VideoDecoder decoder)
 {
-    if (!s || !decoder)
+    if (!s.pointer || s.pointer == FREED || !decoder.pointer || decoder.pointer == FREED)
         return false;
 
     videoStreamStopThread(s);
 
     VideoStreamInfo info = VideoDecoder_streamInfo(decoder);
     if (!streamEnsureMediaCapacity(s, info.format, info.width, info.height)) {
-        VideoDecoder_destroy(decoder);
-        if (VideoStream_decoderField(s))
+        VideoDecoder_destroy(&decoder);
+        if (VideoStream_decoderField(s).pointer && VideoStream_decoderField(s).pointer != FREED)
             (discard) videoStreamStartThread(s);
         return false;
     }
@@ -1757,14 +1966,14 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
     streamReleaseBackingSlots(s);
     streamReleaseUploadSlots(s);
 
-    VideoDecoder *prev = VideoStream_decoderField(s);
-    if (prev)
-        VideoDecoder_destroy(prev);
+    VideoDecoder prev = VideoStream_decoderField(s);
+    if (prev.pointer && prev.pointer != FREED)
+        VideoDecoder_destroy(&prev);
 
     VideoStream_setDecoderField(s, decoder);
     VideoStream_setInfoField(s, info);
-    Timer *tm = VideoStream_timerRaw(s);
-    if (tm) {
+    Timer tm = VideoStream_timerRaw(s);
+    if (tm.pointer && tm.pointer != FREED) {
         d64 hz = (info.fpsNum > 0u && info.fpsDen > 0u)
             ? ((d64) info.fpsNum / (d64) info.fpsDen)
             : 60.0;
@@ -1788,15 +1997,18 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
         VideoStream_setSlotUploadedSeqField(s, i, 0u);
     }
 
-    Graphics *g = VideoStream_graphicsField(s);
+    Graphics g = VideoStream_graphicsField(s);
     bool useBacking = streamCanUseBacking(g, decoder);
     GraphicsBackingImage backing = GraphicsBackingImage();
     MediaFrame firstFrame;
     memset(&firstFrame, 0, sizeof(MediaFrame));
     u64 ptsUs = 0u;
     if (!streamDecodeToStaging(s, decoder, g, useBacking, &backing, &firstFrame, &ptsUs)) {
-        VideoDecoder_destroy(decoder);
-        VideoStream_setDecoderField(s, nullptr);
+        VideoDecoder_destroy(&decoder);
+        VideoDecoder emptyDec;
+        emptyDec.id = 0u;
+        emptyDec.pointer = nullptr;
+        VideoStream_setDecoderField(s, emptyDec);
         memset(&info, 0, sizeof(VideoStreamInfo));
         VideoStream_setInfoField(s, info);
         VideoStream_setDurationField(s, 0u);
@@ -1814,14 +2026,14 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder)
     return true;
 }
 
-bool VideoStream_openFile(VideoStream *s, string path)
+bool VideoStream_openFile(VideoStream s, string path)
 {
-    if (!s || !path || path[0] == '\0')
+    if (!s.pointer || s.pointer == FREED || !path || path[0] == '\0')
         return false;
 
 #if defined(VEX_PLATFORM_APPLE)
-    VideoDecoder *dec = VideoDecoder_avf(path);
-    if (!dec)
+    VideoDecoder dec = VideoDecoder_avf(path);
+    if (!dec.pointer || dec.pointer == FREED)
         return false;
 
     return VideoStream_openDecoder(s, dec);
@@ -1831,26 +2043,26 @@ bool VideoStream_openFile(VideoStream *s, string path)
 #endif
 }
 
-bool VideoStream_openSynthetic(VideoStream *s, u32 width, u32 height,
+bool VideoStream_openSynthetic(VideoStream s, u32 width, u32 height,
                                u32 fps, u32 frameCount)
 {
-    if (!s || width == 0u || height == 0u || frameCount == 0u)
+    if (!s.pointer || s.pointer == FREED || width == 0u || height == 0u || frameCount == 0u)
         return false;
 
-    VideoDecoder *dec = VideoDecoder_synthetic(width, height, fps, frameCount);
-    if (!dec)
+    VideoDecoder dec = VideoDecoder_synthetic(width, height, fps, frameCount);
+    if (!dec.pointer || dec.pointer == FREED)
         return false;
 
     return VideoStream_openDecoder(s, dec);
 }
 
-fn VideoStream_play(VideoStream *s)
+fn VideoStream_play(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
-    if (VideoStream_decoderField(s)) {
+    if (VideoStream_decoderField(s).pointer && VideoStream_decoderField(s).pointer != FREED) {
         u64 dur = VideoStream_durationField(s);
         u64 pos = VideoStream_positionField(s);
         if (dur > 0u && pos >= dur) {
@@ -1866,9 +2078,9 @@ fn VideoStream_play(VideoStream *s)
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
-fn VideoStream_pause(VideoStream *s)
+fn VideoStream_pause(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -1883,9 +2095,9 @@ fn VideoStream_pause(VideoStream *s)
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
-fn VideoStream_togglePlay(VideoStream *s)
+fn VideoStream_togglePlay(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     if (VideoStream_isPlaying(s))
@@ -1895,9 +2107,9 @@ fn VideoStream_togglePlay(VideoStream *s)
 }
 
 ;;SETTER
-fn VideoStream_setLoop(VideoStream *s, bool loop)
+fn VideoStream_setLoop(VideoStream s, bool loop)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -1906,9 +2118,9 @@ fn VideoStream_setLoop(VideoStream *s, bool loop)
 }
 
 ;;SETTER
-fn VideoStream_setRate(VideoStream *s, f32 rate)
+fn VideoStream_setRate(VideoStream s, f32 rate)
 {
-    if (!s || !isfinite(rate))
+    if (!s.pointer || s.pointer == FREED || !isfinite(rate))
         return;
 
     f32 clamped = rate;
@@ -1929,13 +2141,13 @@ fn VideoStream_setRate(VideoStream *s, f32 rate)
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
-bool VideoStream_seekUs(VideoStream *s, u64 targetUs)
+bool VideoStream_seekUs(VideoStream s, u64 targetUs)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return false;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
-    if (!VideoStream_decoderField(s)) {
+    if (!VideoStream_decoderField(s).pointer || VideoStream_decoderField(s).pointer == FREED) {
         pthread_mutex_unlock(VideoStream_lockPtr(s));
         return false;
     }
@@ -1953,9 +2165,9 @@ bool VideoStream_seekUs(VideoStream *s, u64 targetUs)
     return true;
 }
 
-static fn streamReleaseImageLocked(VideoStream *s, const Image *img)
+static fn streamReleaseImageLocked(VideoStream s, const Image *img)
 {
-    if (!s || !img)
+    if (!s.pointer || s.pointer == FREED || !img)
         return;
 
     for (u32 i = 0u; i < VIDEO_STREAM_SLOT_COUNT; i++) {
@@ -1971,9 +2183,9 @@ static fn streamReleaseImageLocked(VideoStream *s, const Image *img)
     }
 }
 
-static const Image *streamAcquireImageLocked(VideoStream *s, u64 *outSeq)
+static const Image *streamAcquireImageLocked(VideoStream s, u64 *outSeq)
 {
-    if (!s || !VideoStream_hasFrameField(s))
+    if (!s.pointer || s.pointer == FREED || !VideoStream_hasFrameField(s))
         return nullptr;
 
     u32 slot = VideoStream_frontSlotField(s);
@@ -2000,15 +2212,10 @@ static const Image *streamAcquireImageLocked(VideoStream *s, u64 *outSeq)
     return result;
 }
 
-const Image *VideoStream_swapImage(VideoStream *s, const Image *prevImg, u64 *outSeq)
+static const Image *streamSwapImageLocked(VideoStream s, const Image *prevImg, u64 *outSeq)
 {
-    if (!s)
-        return nullptr;
-
-    pthread_mutex_lock(VideoStream_lockPtr(s));
     if (!VideoStream_hasFrameField(s)) {
         streamReleaseImageLocked(s, prevImg);
-        pthread_mutex_unlock(VideoStream_lockPtr(s));
         if (outSeq)
             *outSeq = 0u;
 
@@ -2021,21 +2228,41 @@ const Image *VideoStream_swapImage(VideoStream *s, const Image *prevImg, u64 *ou
         const Image *curImg = VideoStream_slotIsBackingField(s, front)
             ? GraphicsBackingImage_imageConst(VideoStream_backingSlotConst(s, front))
             : GraphicsImage_imageConst(VideoStream_uploadSlotConst(s, front));
-        if (prevImg == curImg) {
-            pthread_mutex_unlock(VideoStream_lockPtr(s));
+        if (prevImg == curImg)
             return prevImg;
-        }
     }
 
     streamReleaseImageLocked(s, prevImg);
-    const Image *nextImg = streamAcquireImageLocked(s, outSeq);
+    return streamAcquireImageLocked(s, outSeq);
+}
+
+const Image *VideoStream_swapImage(VideoStream s, const Image *prevImg, u64 *outSeq)
+{
+    if (!s.pointer || s.pointer == FREED)
+        return nullptr;
+
+    pthread_mutex_lock(VideoStream_lockPtr(s));
+    const Image *nextImg = streamSwapImageLocked(s, prevImg, outSeq);
     pthread_mutex_unlock(VideoStream_lockPtr(s));
     return nextImg;
 }
 
-const Image *VideoStream_tryAcquireImage(VideoStream *s, u64 *outSeq)
+const Image *VideoStream_trySwapImage(VideoStream s, const Image *prevImg, u64 *outSeq)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
+        return nullptr;
+
+    if (pthread_mutex_trylock(VideoStream_lockPtr(s)) != 0)
+        return prevImg;
+
+    const Image *nextImg = streamSwapImageLocked(s, prevImg, outSeq);
+    pthread_mutex_unlock(VideoStream_lockPtr(s));
+    return nextImg;
+}
+
+const Image *VideoStream_tryAcquireImage(VideoStream s, u64 *outSeq)
+{
+    if (!s.pointer || s.pointer == FREED)
         return nullptr;
 
     if (pthread_mutex_trylock(VideoStream_lockPtr(s)) != 0)
@@ -2046,9 +2273,9 @@ const Image *VideoStream_tryAcquireImage(VideoStream *s, u64 *outSeq)
     return img;
 }
 
-const Image *VideoStream_acquireImage(VideoStream *s, u64 *outSeq)
+const Image *VideoStream_acquireImage(VideoStream s, u64 *outSeq)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return nullptr;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -2057,9 +2284,9 @@ const Image *VideoStream_acquireImage(VideoStream *s, u64 *outSeq)
     return img;
 }
 
-fn VideoStream_releaseImage(VideoStream *s, const Image *img)
+fn VideoStream_releaseImage(VideoStream s, const Image *img)
 {
-    if (!s || !img)
+    if (!s.pointer || s.pointer == FREED || !img)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -2067,9 +2294,9 @@ fn VideoStream_releaseImage(VideoStream *s, const Image *img)
     pthread_mutex_unlock(VideoStream_lockPtr(s));
 }
 
-bool VideoStream_acquireMediaFrame(VideoStream *s, MediaFrame *outFrame, u64 *outSeq)
+bool VideoStream_acquireMediaFrame(VideoStream s, MediaFrame *outFrame, u64 *outSeq)
 {
-    if (!s || !outFrame)
+    if (!s.pointer || s.pointer == FREED || !outFrame)
         return false;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -2098,9 +2325,9 @@ bool VideoStream_acquireMediaFrame(VideoStream *s, MediaFrame *outFrame, u64 *ou
     return true;
 }
 
-fn VideoStream_setDemand(VideoStream *s, bool visible)
+fn VideoStream_setDemand(VideoStream s, bool visible)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return;
 
     pthread_mutex_lock(VideoStream_lockPtr(s));
@@ -2134,12 +2361,12 @@ fn VideoStream_setDemand(VideoStream *s, bool visible)
 }
 
 ;;GETTER
-bool VideoStream_hasDemand(const VideoStream *s)
+bool VideoStream_hasDemand(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return false;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     bool d = VideoStream_demandField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2147,12 +2374,12 @@ bool VideoStream_hasDemand(const VideoStream *s)
 }
 
 ;;GETTER
-bool VideoStream_isPlaying(const VideoStream *s)
+bool VideoStream_isPlaying(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return false;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     bool p = VideoStream_playingField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2160,12 +2387,12 @@ bool VideoStream_isPlaying(const VideoStream *s)
 }
 
 ;;GETTER
-bool VideoStream_isUsingBacking(const VideoStream *s)
+bool VideoStream_isUsingBacking(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return false;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     bool b = VideoStream_usingBackingField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2173,12 +2400,12 @@ bool VideoStream_isUsingBacking(const VideoStream *s)
 }
 
 ;;GETTER
-bool VideoStream_hasFrame(const VideoStream *s)
+bool VideoStream_hasFrame(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return false;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     bool hf = VideoStream_hasFrameField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2186,12 +2413,12 @@ bool VideoStream_hasFrame(const VideoStream *s)
 }
 
 ;;GETTER
-bool VideoStream_hasPendingWork(const VideoStream *s)
+bool VideoStream_hasPendingWork(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return false;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     bool active = VideoStream_playingField(mut) || VideoStream_hasPendingSeekField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2199,12 +2426,12 @@ bool VideoStream_hasPendingWork(const VideoStream *s)
 }
 
 ;;GETTER
-u64 VideoStream_frontSeq(const VideoStream *s)
+u64 VideoStream_frontSeq(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return 0u;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     u64 seq = VideoStream_frontSeqField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2212,12 +2439,12 @@ u64 VideoStream_frontSeq(const VideoStream *s)
 }
 
 ;;GETTER
-u64 VideoStream_positionUs(const VideoStream *s)
+u64 VideoStream_positionUs(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return 0u;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     u64 pos = streamLivePositionLocked(mut, streamMonotonicUs());
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2225,18 +2452,18 @@ u64 VideoStream_positionUs(const VideoStream *s)
 }
 
 ;;GETTER
-u64 VideoStream_durationUs(const VideoStream *s)
+u64 VideoStream_durationUs(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return 0u;
 
     return VideoStream_durationField(s);
 }
 
 ;;GETTER
-f32 VideoStream_progress(const VideoStream *s)
+f32 VideoStream_progress(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return 0.0f;
 
     u64 dur = VideoStream_durationUs(s);
@@ -2251,18 +2478,18 @@ f32 VideoStream_progress(const VideoStream *s)
 }
 
 ;;GETTER
-VideoStreamInfo VideoStream_streamInfo(const VideoStream *s)
+VideoStreamInfo VideoStream_streamInfo(VideoStream s)
 {
     return VideoStream_infoField(s);
 }
 
 ;;GETTER
-u64 VideoStream_fastForwardFrames(const VideoStream *s)
+u64 VideoStream_fastForwardFrames(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return 0u;
 
-    VideoStream *mut = (VideoStream*) s;
+    VideoStream mut = s;
     pthread_mutex_lock(VideoStream_lockPtr(mut));
     u64 ff = VideoStream_ffFramesField(mut);
     pthread_mutex_unlock(VideoStream_lockPtr(mut));
@@ -2270,35 +2497,39 @@ u64 VideoStream_fastForwardFrames(const VideoStream *s)
 }
 
 ;;GETTER
-vthread VideoStream_vthread(const VideoStream *s)
+vthread VideoStream_vthread(VideoStream s)
 {
-    if (!s)
-        return nullptr;
+    if (!s.pointer || s.pointer == FREED) {
+        vthread empty;
+        empty.id = 0u;
+        empty.pointer = nullptr;
+        return empty;
+    }
 
     return VideoStream_gpuThreadRaw(s);
 }
 
 ;;GETTER
-u64 VideoStream_fenceValue(const VideoStream *s)
+u64 VideoStream_fenceValue(VideoStream s)
 {
-    if (!s)
+    if (!s.pointer || s.pointer == FREED)
         return 0u;
 
     vthread vt = VideoStream_gpuThreadRaw(s);
-    if (!vt)
+    if (!vt.pointer || vt.pointer == FREED)
         return 0u;
 
     return vthread_fenceValue(vt);
 }
 
 ;;GETTER
-Timer *VideoStream_timer(VideoStream *s)
+Timer VideoStream_timer(VideoStream s)
 {
     return VideoStream_timerRaw(s);
 }
 
 ;;GETTER
-Clock *VideoStream_clock(VideoStream *s)
+Clock *VideoStream_clock(VideoStream s)
 {
     return Timer_clock(VideoStream_timerRaw(s));
 }

@@ -1,5 +1,6 @@
 #include "vex.h"
-#include "nio/media_pool.h"
+#include "re/type/re_type.h"
+#include "nio/media_pool_internal.h"
 #include "nio/datamosh_memory.h"
 
 #include <string.h>
@@ -9,26 +10,6 @@
 #elif defined(VEX_PLATFORM_WINDOWS_X86_64) || defined(VEX_PLATFORM_WINDOWS_ARM64)
 #include <windows.h>
 #endif
-
-struct MediaPool {
-    u8 *mapping;
-    bytes mappingBytes;
-    u8 *payloadBase;
-    bytes capacityBytes;
-    bytes usedBytes;
-    bytes pageSize;
-    u64 exhaustionCount;
-    bool live;
-};
-
-struct MediaArena {
-    MediaPool *pool;
-    u8 *base;
-    bytes capacityBytes;
-    bytes cursor;
-    u64 exhaustionCount;
-    bool live;
-};
 
 ;;DEFINITION
 /**
@@ -52,129 +33,249 @@ struct MediaArena {
  */
 
 ;;GETTER
-static u8 *MediaPool_mapping(const MediaPool *p)
+private u8 *MediaPool_mapping(MediaPool p)
 {
-    return p ? (*p).mapping : nullptr;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return (*x).mapping;
 }
+
 ;;SETTER
-static fn MediaPool_setMapping(MediaPool *p, u8 *m)
+private fn MediaPool_setMapping(MediaPool p, u8 *m)
 {
-    if (p)
-        (*p).mapping = m;
-}
-;;GETTER
-static bytes MediaPool_mappingBytes(const MediaPool *p)
-{
-    return p ? (*p).mappingBytes : 0u;
-}
-;;SETTER
-static fn MediaPool_setMappingBytes(MediaPool *p, bytes b)
-{
-    if (p)
-        (*p).mappingBytes = b;
-}
-;;GETTER
-static u8 *MediaPool_payloadBase(const MediaPool *p)
-{
-    return p ? (*p).payloadBase : nullptr;
-}
-;;SETTER
-static fn MediaPool_setPayloadBase(MediaPool *p, u8 *b)
-{
-    if (p)
-        (*p).payloadBase = b;
-}
-;;SETTER
-static fn MediaPool_setCapacityBytes(MediaPool *p, bytes b)
-{
-    if (p)
-        (*p).capacityBytes = b;
-}
-;;SETTER
-static fn MediaPool_setUsedBytes(MediaPool *p, bytes b)
-{
-    if (p)
-        (*p).usedBytes = b;
-}
-;;SETTER
-static fn MediaPool_setPageSize(MediaPool *p, bytes b)
-{
-    if (p)
-        (*p).pageSize = b;
-}
-;;SETTER
-static fn MediaPool_setExhaustionCount(MediaPool *p, u64 c)
-{
-    if (p)
-        (*p).exhaustionCount = c;
-}
-;;GETTER
-static bool MediaPool_live(const MediaPool *p)
-{
-    return p ? (*p).live : false;
-}
-;;SETTER
-static fn MediaPool_setLive(MediaPool *p, bool v)
-{
-    if (p)
-        (*p).live = v;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).mapping = m;
 }
 
 ;;GETTER
-static MediaPool *MediaArena_poolField(const MediaArena *a)
+private bytes MediaPool_mappingBytes(MediaPool p)
 {
-    return a ? (*a).pool : nullptr;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).mappingBytes;
 }
+
 ;;SETTER
-static fn MediaArena_setPoolField(MediaArena *a, MediaPool *p)
+private fn MediaPool_setMappingBytes(MediaPool p, bytes b)
 {
-    if (a)
-        (*a).pool = p;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).mappingBytes = b;
 }
+
 ;;GETTER
-static u8 *MediaArena_baseField(const MediaArena *a)
+private u8 *MediaPool_payloadBase(MediaPool p)
 {
-    return a ? (*a).base : nullptr;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return (*x).payloadBase;
 }
+
 ;;SETTER
-static fn MediaArena_setBaseField(MediaArena *a, u8 *b)
+private fn MediaPool_setPayloadBase(MediaPool p, u8 *b)
 {
-    if (a)
-        (*a).base = b;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).payloadBase = b;
 }
+
 ;;SETTER
-static fn MediaArena_setCapacityField(MediaArena *a, bytes b)
+private fn MediaPool_setCapacityBytes(MediaPool p, bytes b)
 {
-    if (a)
-        (*a).capacityBytes = b;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).capacityBytes = b;
 }
+
+;;SETTER
+private fn MediaPool_setUsedBytes(MediaPool p, bytes b)
+{
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).usedBytes = b;
+}
+
+;;SETTER
+private fn MediaPool_setPageSize(MediaPool p, bytes b)
+{
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).pageSize = b;
+}
+
+;;SETTER
+private fn MediaPool_setExhaustionCount(MediaPool p, u64 c)
+{
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).exhaustionCount = c;
+}
+
 ;;GETTER
-static bytes MediaArena_cursorField(const MediaArena *a)
+private bool MediaPool_live(MediaPool p)
 {
-    return a ? (*a).cursor : 0u;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return false;
+
+    return (*x).live;
 }
+
 ;;SETTER
-static fn MediaArena_setCursorField(MediaArena *a, bytes c)
+private fn MediaPool_setLive(MediaPool p, bool v)
 {
-    if (a)
-        (*a).cursor = c;
+    MediaPoolData *x = p.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).live = v;
 }
-;;SETTER
-static fn MediaArena_setExhaustionField(MediaArena *a, u64 c)
-{
-    if (a)
-        (*a).exhaustionCount = c;
-}
+
 ;;GETTER
-static bool MediaArena_liveField(const MediaArena *a)
+private MediaPool MediaArena_poolField(MediaArena a)
 {
-    return a ? (*a).live : false;
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED) {
+        MediaPool empty;
+        empty.id = 0u;
+        empty.pointer = nullptr;
+        return empty;
+    }
+
+    return (*x).pool;
 }
+
 ;;SETTER
-static fn MediaArena_setLiveField(MediaArena *a, bool v)
+private fn MediaArena_setPoolField(MediaArena a, MediaPool p)
 {
-    if (a)
-        (*a).live = v;
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).pool = p;
+}
+
+;;GETTER
+private u8 *MediaArena_baseField(MediaArena a)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return (*x).base;
+}
+
+;;SETTER
+private fn MediaArena_setBaseField(MediaArena a, u8 *b)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).base = b;
+}
+
+;;SETTER
+private fn MediaArena_setCapacityField(MediaArena a, bytes b)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).capacityBytes = b;
+}
+
+;;GETTER
+private bytes MediaArena_cursorField(MediaArena a)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).cursor;
+}
+
+;;SETTER
+private fn MediaArena_setCursorField(MediaArena a, bytes c)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).cursor = c;
+}
+
+;;SETTER
+private fn MediaArena_setExhaustionField(MediaArena a, u64 c)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).exhaustionCount = c;
+}
+
+;;GETTER
+private bool MediaArena_liveField(MediaArena a)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return false;
+
+    return (*x).live;
+}
+
+;;SETTER
+private fn MediaArena_setLiveField(MediaArena a, bool v)
+{
+    MediaArenaData *x = a.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).live = v;
 }
 
 static bytes mpRoundUp(bytes n, bytes align) {
@@ -196,51 +297,58 @@ static fn mpScrubZero(u8 *ptr, bytes len) {
  * @param capacityBytes usable byte capacity (> 0, rounded to OS page size)
  * @return owned MediaPool pointer, or nullptr on failure
  */
-MediaPool *MediaPool_1(bytes capacityBytes)
+MediaPool MediaPool_1(bytes capacityBytes)
 {
+    MediaPool empty;
+    empty.id = 0u;
+    empty.pointer = nullptr;
+
     bytes req = capacityBytes > 0u ? capacityBytes : MEDIA_POOL_DEFAULT_BYTES;
     bytes page = (bytes) MEMORY_PAGE_SIZE;
     bytes alignedCap = mpRoundUp(req, page);
     if (alignedCap == 0u || alignedCap > SIZE_MAX - (2u * page))
-        return nullptr;
+        return empty;
     bytes totalLen = alignedCap + (2u * page);
 
     u8 *mapBase = nullptr;
 #if defined(VEX_PLATFORM_APPLE) || defined(VEX_PLATFORM_APPLE_SILICON) || defined(VEX_PLATFORM_APPLE_X86_64) || defined(VEX_PLATFORM_LINUX_X86_64) || defined(VEX_PLATFORM_LINUX_ARM64)
     any raw = mmap(nullptr, totalLen, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (raw == MAP_FAILED)
-        return nullptr;
+        return empty;
     mapBase = (u8*) raw;
     if (mprotect(mapBase, page, PROT_NONE) != 0 ||
         mprotect(mapBase + page + alignedCap, page, PROT_NONE) != 0) {
         (discard) munmap(mapBase, totalLen);
-        return nullptr;
+        return empty;
     }
 #elif defined(VEX_PLATFORM_WINDOWS_X86_64) || defined(VEX_PLATFORM_WINDOWS_ARM64)
     any raw = VirtualAlloc(nullptr, (SIZE_T) totalLen, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (raw == nullptr)
-        return nullptr;
+        return empty;
     mapBase = (u8*) raw;
     DWORD oldProt = 0;
     if (!VirtualProtect(mapBase, (SIZE_T) page, PAGE_NOACCESS, &oldProt) ||
         !VirtualProtect(mapBase + page + alignedCap, (SIZE_T) page, PAGE_NOACCESS, &oldProt)) {
         (discard) VirtualFree(mapBase, 0, MEM_RELEASE);
-        return nullptr;
+        return empty;
     }
 #else
-    return nullptr;
+    return empty;
 #endif
 
-    MediaPool *pool = (MediaPool*) MemoryArena_alloc(Datamosh_arena(), 0, sizeof(MediaPool));
-    if (pool == nullptr) {
+    MediaPoolData *data = (MediaPoolData*) MemoryArena_alloc(Datamosh_arena(), TYPE_BYTE_ARRAY, sizeof(MediaPoolData));
+    if (!data) {
 #if defined(VEX_PLATFORM_APPLE) || defined(VEX_PLATFORM_APPLE_SILICON) || defined(VEX_PLATFORM_APPLE_X86_64) || defined(VEX_PLATFORM_LINUX_X86_64) || defined(VEX_PLATFORM_LINUX_ARM64)
         (discard) munmap(mapBase, totalLen);
 #elif defined(VEX_PLATFORM_WINDOWS_X86_64) || defined(VEX_PLATFORM_WINDOWS_ARM64)
         (discard) VirtualFree(mapBase, 0, MEM_RELEASE);
 #endif
-        return nullptr;
+        return empty;
     }
-    memset(pool, 0, sizeof(MediaPool));
+        memset(data, 0, sizeof(MediaPoolData));
+    MediaPool pool;
+    pool.id = TYPE_BYTE_ARRAY;
+    pool.pointer = data;
     MediaPool_setMapping(pool, mapBase);
     MediaPool_setMappingBytes(pool, totalLen);
     MediaPool_setPayloadBase(pool, mapBase + page);
@@ -257,7 +365,7 @@ MediaPool *MediaPool_1(bytes capacityBytes)
  * Allocates a standalone guard-paged MediaPool with the default 64 MB budget.
  * @return owned MediaPool pointer, or nullptr on failure
  */
-MediaPool *MediaPool_0()
+MediaPool MediaPool_0()
 {
     return MediaPool_1(MEDIA_POOL_DEFAULT_BYTES);
 }
@@ -266,13 +374,16 @@ MediaPool *MediaPool_0()
 fn MediaPool_destroy(MediaPool *pool) {
     if (!pool)
         return;
-    u8 *mapBase = MediaPool_mapping(pool);
-    bytes totalLen = MediaPool_mappingBytes(pool);
-    u8 *payload = MediaPool_payloadBase(pool);
-    bytes used = MediaPool_usedBytes(pool);
-    if (MediaPool_live(pool) && payload && used > 0u)
+    MediaPool handle = *pool;
+    if (!handle.pointer || handle.pointer == FREED)
+        return;
+    u8 *mapBase = MediaPool_mapping(handle);
+    bytes totalLen = MediaPool_mappingBytes(handle);
+    u8 *payload = MediaPool_payloadBase(handle);
+    bytes used = MediaPool_usedBytes(handle);
+    if (MediaPool_live(handle) && payload && used > 0u)
         mpScrubZero(payload, used);
-    MediaPool_setLive(pool, false);
+    MediaPool_setLive(handle, false);
     if (mapBase && totalLen > 0u) {
 #if defined(VEX_PLATFORM_APPLE) || defined(VEX_PLATFORM_APPLE_SILICON) || defined(VEX_PLATFORM_APPLE_X86_64) || defined(VEX_PLATFORM_LINUX_X86_64) || defined(VEX_PLATFORM_LINUX_ARM64)
         (discard) munmap(mapBase, totalLen);
@@ -280,29 +391,44 @@ fn MediaPool_destroy(MediaPool *pool) {
         (discard) VirtualFree(mapBase, 0, MEM_RELEASE);
 #endif
     }
-    MemoryArena_free(Datamosh_arena(), pool);
+    Object_free(*pool);
 }
 
 ;;GETTER
-bytes MediaPool_capacityBytes(const MediaPool *pool)
+bytes MediaPool_capacityBytes(MediaPool pool)
 {
-    return pool ? (*pool).capacityBytes : 0u;
+    MediaPoolData *x = pool.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).capacityBytes;
 }
 
 ;;GETTER
-bytes MediaPool_usedBytes(const MediaPool *pool)
+bytes MediaPool_usedBytes(MediaPool pool)
 {
-    return pool ? (*pool).usedBytes : 0u;
+    MediaPoolData *x = pool.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).usedBytes;
 }
 
 ;;GETTER
-u64 MediaPool_exhaustionCount(const MediaPool *pool)
+u64 MediaPool_exhaustionCount(MediaPool pool)
 {
-    return pool ? (*pool).exhaustionCount : 0u;
+    MediaPoolData *x = pool.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).exhaustionCount;
 }
 
-bool MediaPool_contains(const MediaPool *pool, const_any ptr) {
-    if (!pool || !MediaPool_live(pool) || ptr == nullptr)
+bool MediaPool_contains(MediaPool pool, const_any ptr) {
+    if (!pool.pointer || pool.pointer == FREED || !MediaPool_live(pool) || ptr == nullptr)
         return false;
     const u8 *base = MediaPool_payloadBase(pool);
     const u8 *p = (const u8*) ptr;
@@ -316,27 +442,34 @@ bool MediaPool_contains(const MediaPool *pool, const_any ptr) {
  * @param budgetBytes byte budget for this arena (0 = remaining pool capacity)
  * @return owned MediaArena pointer, or nullptr on exhaustion
  */
-MediaArena *MediaArena_2(MediaPool *pool, bytes budgetBytes)
+MediaArena MediaArena_2(MediaPool pool, bytes budgetBytes)
 {
-    if (!pool || !MediaPool_live(pool))
-        return nullptr;
+    MediaArena empty;
+    empty.id = 0u;
+    empty.pointer = nullptr;
+
+    if (!pool.pointer || pool.pointer == FREED || !MediaPool_live(pool))
+        return empty;
     bytes cap = MediaPool_capacityBytes(pool);
     bytes used = MediaPool_usedBytes(pool);
     if (used >= cap) {
         MediaPool_setExhaustionCount(pool, MediaPool_exhaustionCount(pool) + 1u);
-        return nullptr;
+        return empty;
     }
     bytes avail = cap - used;
     bytes want = budgetBytes == 0u ? avail : mpRoundUp(budgetBytes, MEDIA_POOL_ALIGN);
     if (want == 0u || want > avail) {
         MediaPool_setExhaustionCount(pool, MediaPool_exhaustionCount(pool) + 1u);
-        return nullptr;
+        return empty;
     }
 
-    MediaArena *arena = (MediaArena*) MemoryArena_alloc(Datamosh_arena(), 0, sizeof(MediaArena));
-    if (!arena)
-        return nullptr;
-    memset(arena, 0, sizeof(MediaArena));
+    MediaArenaData *data = (MediaArenaData*) MemoryArena_alloc(Datamosh_arena(), TYPE_BYTE_ARRAY, sizeof(MediaArenaData));
+    if (!data)
+        return empty;
+    memset(data, 0, sizeof(MediaArenaData));
+    MediaArena arena;
+    arena.id = TYPE_BYTE_ARRAY;
+    arena.pointer = data;
     MediaArena_setPoolField(arena, pool);
     MediaArena_setBaseField(arena, MediaPool_payloadBase(pool) + used);
     MediaArena_setCapacityField(arena, want);
@@ -348,7 +481,7 @@ MediaArena *MediaArena_2(MediaPool *pool, bytes budgetBytes)
 }
 
 ;;CONSTRUCTOR
-MediaArena *MediaArena_1(MediaPool *pool)
+MediaArena MediaArena_1(MediaPool pool)
 {
     return MediaArena_2(pool, 0u);
 }
@@ -357,21 +490,24 @@ MediaArena *MediaArena_1(MediaPool *pool)
 fn MediaArena_destroy(MediaArena *arena) {
     if (!arena)
         return;
-    MediaPool *pool = MediaArena_poolField(arena);
-    if (pool && MediaPool_live(pool) && MediaArena_baseField(arena) && MediaArena_cursorField(arena) > 0u)
-        mpScrubZero(MediaArena_baseField(arena), MediaArena_cursorField(arena));
-    MediaArena_setLiveField(arena, false);
-    MemoryArena_free(Datamosh_arena(), arena);
+    MediaArena handle = *arena;
+    if (!handle.pointer || handle.pointer == FREED)
+        return;
+    MediaPool pool = MediaArena_poolField(handle);
+    if (pool.pointer && pool.pointer != FREED && MediaPool_live(pool) && MediaArena_baseField(handle) && MediaArena_cursorField(handle) > 0u)
+        mpScrubZero(MediaArena_baseField(handle), MediaArena_cursorField(handle));
+    MediaArena_setLiveField(handle, false);
+    Object_free(*arena);
 }
 
-fn MediaArena_reset(MediaArena *arena) {
-    if (!arena || !MediaArena_liveField(arena))
+fn MediaArena_reset(MediaArena arena) {
+    if (!arena.pointer || arena.pointer == FREED || !MediaArena_liveField(arena))
         return;
     MediaArena_setCursorField(arena, 0u);
 }
 
-any MediaArena_alloc(MediaArena *arena, bytes numBytes, bytes align) {
-    if (!arena || !MediaArena_liveField(arena) || numBytes == 0u)
+any MediaArena_alloc(MediaArena arena, bytes numBytes, bytes align) {
+    if (!arena.pointer || arena.pointer == FREED || !MediaArena_liveField(arena) || numBytes == 0u)
         return nullptr;
     bytes a = align < MEDIA_POOL_ALIGN ? MEDIA_POOL_ALIGN : align;
     if ((a & (a - 1u)) != 0u)
@@ -420,7 +556,7 @@ bytes MediaPixelFormat_frameBytes(MediaPixelFormat format, u32 width, u32 height
     }
 }
 
-MediaFrame MediaArena_allocFrame(MediaArena *arena, u32 width, u32 height,
+MediaFrame MediaArena_allocFrame(MediaArena arena, u32 width, u32 height,
                                  MediaPixelFormat format, u64 ptsUs, u32 frameIndex) {
     MediaFrame out;
     memset(&out, 0, sizeof(out));
@@ -471,19 +607,34 @@ bool MediaFrame_isValid(const MediaFrame *frame) {
 }
 
 ;;GETTER
-bytes MediaArena_capacityBytes(const MediaArena *arena)
+bytes MediaArena_capacityBytes(MediaArena arena)
 {
-    return arena ? (*arena).capacityBytes : 0u;
+    MediaArenaData *x = arena.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).capacityBytes;
 }
 
 ;;GETTER
-bytes MediaArena_usedBytes(const MediaArena *arena)
+bytes MediaArena_usedBytes(MediaArena arena)
 {
-    return arena ? (*arena).cursor : 0u;
+    MediaArenaData *x = arena.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).cursor;
 }
 
 ;;GETTER
-u64 MediaArena_exhaustionCount(const MediaArena *arena)
+u64 MediaArena_exhaustionCount(MediaArena arena)
 {
-    return arena ? (*arena).exhaustionCount : 0u;
+    MediaArenaData *x = arena.pointer;
+
+    if (!x || x == FREED)
+        return 0u;
+
+    return (*x).exhaustionCount;
 }

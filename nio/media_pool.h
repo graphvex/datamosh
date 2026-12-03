@@ -46,39 +46,42 @@ typedef struct MediaFrame {
     u32 _pad;
 } MediaFrame;
 
-typedef struct MediaPool MediaPool;
-typedef struct MediaArena MediaArena;
+;;CLASSNAME("MediaPool")
+CLASS(MediaPool);
 
-MediaPool *MediaPool_0();
-MediaPool *MediaPool_1(bytes capacityBytes);
+;;CLASSNAME("MediaArena")
+CLASS(MediaArena);
+
+MediaPool MediaPool_0();
+MediaPool MediaPool_1(bytes capacityBytes);
 #define MediaPool(...) CONSTRUCTOR_DISPATCH(MediaPool, __VA_ARGS__)
 
 fn MediaPool_destroy(MediaPool *pool);
 
 ;;GETTER
-bytes MediaPool_capacityBytes(const MediaPool *pool);
+bytes MediaPool_capacityBytes(MediaPool pool);
 ;;GETTER
-bytes MediaPool_usedBytes(const MediaPool *pool);
+bytes MediaPool_usedBytes(MediaPool pool);
 ;;GETTER
-u64 MediaPool_exhaustionCount(const MediaPool *pool);
-bool MediaPool_contains(const MediaPool *pool, const_any ptr);
+u64 MediaPool_exhaustionCount(MediaPool pool);
+bool MediaPool_contains(MediaPool pool, const_any ptr);
 
-MediaArena *MediaArena_1(MediaPool *pool);
-MediaArena *MediaArena_2(MediaPool *pool, bytes budgetBytes);
+MediaArena MediaArena_1(MediaPool pool);
+MediaArena MediaArena_2(MediaPool pool, bytes budgetBytes);
 #define MediaArena(...) CONSTRUCTOR_DISPATCH(MediaArena, __VA_ARGS__)
 
 fn MediaArena_destroy(MediaArena *arena);
-fn MediaArena_reset(MediaArena *arena);
-any MediaArena_alloc(MediaArena *arena, bytes numBytes, bytes align);
-MediaFrame MediaArena_allocFrame(MediaArena *arena, u32 width, u32 height,
+fn MediaArena_reset(MediaArena arena);
+any MediaArena_alloc(MediaArena arena, bytes numBytes, bytes align);
+MediaFrame MediaArena_allocFrame(MediaArena arena, u32 width, u32 height,
                                  MediaPixelFormat format, u64 ptsUs, u32 frameIndex);
 
 ;;GETTER
-bytes MediaArena_capacityBytes(const MediaArena *arena);
+bytes MediaArena_capacityBytes(MediaArena arena);
 ;;GETTER
-bytes MediaArena_usedBytes(const MediaArena *arena);
+bytes MediaArena_usedBytes(MediaArena arena);
 ;;GETTER
-u64 MediaArena_exhaustionCount(const MediaArena *arena);
+u64 MediaArena_exhaustionCount(MediaArena arena);
 
 bool MediaFrame_isValid(const MediaFrame *frame);
 bytes MediaPixelFormat_frameBytes(MediaPixelFormat format, u32 width, u32 height, u32 *outStride);

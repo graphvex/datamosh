@@ -18,7 +18,7 @@
 
 ;;CLASSNAME("VideoStream")
 
-typedef struct VideoStream VideoStream;
+CLASS(VideoStream);
 
 /**
  * Optional callback invoked on the background decode thread immediately after
@@ -32,7 +32,7 @@ typedef fn (*VideoStreamFrameReadyFn)(any userdata);
  * MediaPool and background decode thread coordinator.
  * @return owned VideoStream pointer, or nullptr on allocation failure
  */
-VideoStream *VideoStream_0();
+VideoStream VideoStream_0();
 #define VideoStream(...) CONSTRUCTOR_DISPATCH(VideoStream, __VA_ARGS__)
 
 /**
@@ -42,7 +42,7 @@ VideoStream *VideoStream_0();
  * @param cb       callback invoked on publish (or nullptr to clear)
  * @param userdata opaque caller context passed to cb
  */
-fn VideoStream_setOnFrameReady(VideoStream *s, VideoStreamFrameReadyFn cb, any userdata);
+fn VideoStream_setOnFrameReady(VideoStream s, VideoStreamFrameReadyFn cb, any userdata);
 
 /**
  * Stops the background decode thread with a bounded wait, destroys owned
@@ -60,7 +60,7 @@ fn VideoStream_destroy(VideoStream *s);
  * @param g           borrowed Graphics context (may be nullptr to unbind)
  * @param uploadArena borrowed ImageArena for software/synthetic GPU upload
  */
-fn VideoStream_bindGraphics(VideoStream *s, Graphics *g, ImageArena *uploadArena);
+fn VideoStream_bindGraphics(VideoStream s, Graphics g, ImageArena uploadArena);
 
 /**
  * Installs an already-constructed VideoDecoder (taking ownership), decodes
@@ -69,7 +69,7 @@ fn VideoStream_bindGraphics(VideoStream *s, Graphics *g, ImageArena *uploadArena
  * @param decoder owned VideoDecoder to adopt (destroyed on failure too)
  * @return true when first frame decoded and stream is ready
  */
-bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder);
+bool VideoStream_openDecoder(VideoStream s, VideoDecoder decoder);
 
 /**
  * Opens a media file on disk using the host platform native decoder.
@@ -77,7 +77,7 @@ bool VideoStream_openDecoder(VideoStream *s, VideoDecoder *decoder);
  * @param path NUL-terminated filesystem path to a video file
  * @return true when file opened and first frame decoded cleanly
  */
-bool VideoStream_openFile(VideoStream *s, string path);
+bool VideoStream_openFile(VideoStream s, string path);
 
 /**
  * Opens a deterministic synthetic RGBA8 test stream.
@@ -88,40 +88,40 @@ bool VideoStream_openFile(VideoStream *s, string path);
  * @param frameCount total frames in clip
  * @return true when synthetic stream opened cleanly
  */
-bool VideoStream_openSynthetic(VideoStream *s, u32 width, u32 height,
+bool VideoStream_openSynthetic(VideoStream s, u32 width, u32 height,
                                u32 fps, u32 frameCount);
 
 /**
  * Starts or resumes background playback.
  * @param s target VideoStream
  */
-fn VideoStream_play(VideoStream *s);
+fn VideoStream_play(VideoStream s);
 
 /**
  * Pauses background playback.
  * @param s target VideoStream
  */
-fn VideoStream_pause(VideoStream *s);
+fn VideoStream_pause(VideoStream s);
 
 /**
  * Toggles between playing and paused playback states.
  * @param s target VideoStream
  */
-fn VideoStream_togglePlay(VideoStream *s);
+fn VideoStream_togglePlay(VideoStream s);
 
 /**
  * Enables or disables looping at end of stream.
  * @param s    target VideoStream
  * @param loop true to loop back to timestamp 0
  */
-fn VideoStream_setLoop(VideoStream *s, bool loop);
+fn VideoStream_setLoop(VideoStream s, bool loop);
 
 /**
  * Sets playback speed multiplier (clamped to [0.1, 8.0]).
  * @param s    target VideoStream
  * @param rate playback speed multiplier
  */
-fn VideoStream_setRate(VideoStream *s, f32 rate);
+fn VideoStream_setRate(VideoStream s, f32 rate);
 
 /**
  * Queues a non-blocking coalesced seek/scrub request in microseconds.
@@ -131,7 +131,7 @@ fn VideoStream_setRate(VideoStream *s, f32 rate);
  * @param targetUs target timestamp in microseconds
  * @return true when queued onto an open decoder
  */
-bool VideoStream_seekUs(VideoStream *s, u64 targetUs);
+bool VideoStream_seekUs(VideoStream s, u64 targetUs);
 
 /**
  * Non-blockingly acquires and pins the newest ready universal Image pointer
@@ -142,7 +142,7 @@ bool VideoStream_seekUs(VideoStream *s, u64 targetUs);
  * @param outSeq optional output for monotonic frame sequence number
  * @return pinned borrowed const Image pointer, or nullptr
  */
-const Image *VideoStream_tryAcquireImage(VideoStream *s, u64 *outSeq);
+const Image *VideoStream_tryAcquireImage(VideoStream s, u64 *outSeq);
 
 /**
  * Acquires and pins the newest ready universal Image pointer for rendering.
@@ -151,7 +151,7 @@ const Image *VideoStream_tryAcquireImage(VideoStream *s, u64 *outSeq);
  * @param outSeq optional output for monotonic frame sequence number
  * @return pinned borrowed const Image pointer, or nullptr
  */
-const Image *VideoStream_acquireImage(VideoStream *s, u64 *outSeq);
+const Image *VideoStream_acquireImage(VideoStream s, u64 *outSeq);
 
 /**
  * Atomically releases prevImg (if non-null) and pins the newest ready
@@ -164,7 +164,19 @@ const Image *VideoStream_acquireImage(VideoStream *s, u64 *outSeq);
  * @param outSeq  optional in/out sequence stamp (read to fast-path unchanged frames)
  * @return pinned borrowed const Image pointer, or nullptr if none is ready
  */
-const Image *VideoStream_swapImage(VideoStream *s, const Image *prevImg, u64 *outSeq);
+const Image *VideoStream_swapImage(VideoStream s, const Image *prevImg, u64 *outSeq);
+
+/**
+ * Non-blocking mailbox variant of VideoStream_swapImage for latency-sensitive
+ * UI threads (such as live window resize). Attempts pthread_mutex_trylock; if
+ * the decode thread currently holds the lock, returns prevImg unchanged with
+ * zero stall so the consumer keeps presenting its pinned frame.
+ * @param s       target VideoStream
+ * @param prevImg previously acquired Image pointer to release, or nullptr
+ * @param outSeq  optional in/out sequence stamp (left unchanged on contention)
+ * @return pinned borrowed const Image pointer, or prevImg on contention
+ */
+const Image *VideoStream_trySwapImage(VideoStream s, const Image *prevImg, u64 *outSeq);
 
 /**
  * Releases a previously acquired universal Image pointer, unpinning its
@@ -172,7 +184,7 @@ const Image *VideoStream_swapImage(VideoStream *s, const Image *prevImg, u64 *ou
  * @param s   target VideoStream
  * @param img pointer returned by VideoStream_acquireImage / tryAcquireImage / swapImage
  */
-fn VideoStream_releaseImage(VideoStream *s, const Image *img);
+fn VideoStream_releaseImage(VideoStream s, const Image *img);
 
 /**
  * Copies the latest CPU MediaFrame descriptor for headless/software callers.
@@ -181,7 +193,7 @@ fn VideoStream_releaseImage(VideoStream *s, const Image *img);
  * @param outSeq   optional output for monotonic frame sequence number
  * @return true when a valid CPU MediaFrame was available
  */
-bool VideoStream_acquireMediaFrame(VideoStream *s, MediaFrame *outFrame, u64 *outSeq);
+bool VideoStream_acquireMediaFrame(VideoStream s, MediaFrame *outFrame, u64 *outSeq);
 
 /**
  * Controls on-demand visibility parking for the background decode thread.
@@ -192,39 +204,39 @@ bool VideoStream_acquireMediaFrame(VideoStream *s, MediaFrame *outFrame, u64 *ou
  * @param s       target VideoStream
  * @param visible true when a consumer is actively presenting this video
  */
-fn VideoStream_setDemand(VideoStream *s, bool visible);
+fn VideoStream_setDemand(VideoStream s, bool visible);
 
 ;;GETTER
-bool VideoStream_hasDemand(const VideoStream *s);
+bool VideoStream_hasDemand(VideoStream s);
 
 ;;GETTER
-bool VideoStream_isPlaying(const VideoStream *s);
+bool VideoStream_isPlaying(VideoStream s);
 ;;GETTER
-bool VideoStream_isUsingBacking(const VideoStream *s);
+bool VideoStream_isUsingBacking(VideoStream s);
 ;;GETTER
-bool VideoStream_hasFrame(const VideoStream *s);
+bool VideoStream_hasFrame(VideoStream s);
 ;;GETTER
-bool VideoStream_hasPendingWork(const VideoStream *s);
+bool VideoStream_hasPendingWork(VideoStream s);
 ;;GETTER
-u64 VideoStream_frontSeq(const VideoStream *s);
+u64 VideoStream_frontSeq(VideoStream s);
 ;;GETTER
-u64 VideoStream_positionUs(const VideoStream *s);
+u64 VideoStream_positionUs(VideoStream s);
 ;;GETTER
-u64 VideoStream_durationUs(const VideoStream *s);
+u64 VideoStream_durationUs(VideoStream s);
 ;;GETTER
-f32 VideoStream_progress(const VideoStream *s);
+f32 VideoStream_progress(VideoStream s);
 ;;GETTER
-VideoStreamInfo VideoStream_streamInfo(const VideoStream *s);
+VideoStreamInfo VideoStream_streamInfo(VideoStream s);
 ;;GETTER
-u64 VideoStream_fastForwardFrames(const VideoStream *s);
+u64 VideoStream_fastForwardFrames(VideoStream s);
 
 ;;GETTER
-vthread VideoStream_vthread(const VideoStream *s);
+vthread VideoStream_vthread(VideoStream s);
 ;;GETTER
-u64 VideoStream_fenceValue(const VideoStream *s);
+u64 VideoStream_fenceValue(VideoStream s);
 ;;GETTER
-Timer *VideoStream_timer(VideoStream *s);
+Timer VideoStream_timer(VideoStream s);
 ;;GETTER
-Clock *VideoStream_clock(VideoStream *s);
+Clock *VideoStream_clock(VideoStream s);
 
 #endif

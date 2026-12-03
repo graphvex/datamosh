@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "convert/convert_job_internal.h"
 #include "avf/avf_convert.h"
 #include "nio/datamosh_memory.h"
@@ -43,99 +44,179 @@
  */
 
 ;;GETTER
-static pthread_mutex_t *jobLockPtr(ConvertJob *job)
+static pthread_mutex_t *jobLockPtr(ConvertJob job)
 {
-    return &(*job).lock;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return &(*x).lock;
 }
 
 ;;GETTER
-static pthread_cond_t *jobCondPtr(ConvertJob *job)
+static pthread_cond_t *jobCondPtr(ConvertJob job)
 {
-    return &(*job).doneCond;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return &(*x).doneCond;
 }
 
 ;;GETTER
-static pthread_t *jobThreadPtr(ConvertJob *job)
+static pthread_t *jobThreadPtr(ConvertJob job)
 {
-    return &(*job).thread;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return &(*x).thread;
 }
 
 ;;GETTER
-static bool jobThreadStarted(const ConvertJob *job)
+static bool jobThreadStarted(ConvertJob job)
 {
-    return (*job).threadStarted;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return false;
+
+    return (*x).threadStarted;
 }
 
 ;;SETTER
-static fn jobSetThreadStarted(ConvertJob *job, bool started)
+static fn jobSetThreadStarted(ConvertJob job, bool started)
 {
-    (*job).threadStarted = started;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).threadStarted = started;
 }
 
 ;;GETTER
-static ConvertJobState jobStateRaw(const ConvertJob *job)
+static ConvertJobState jobStateRaw(ConvertJob job)
 {
-    return (*job).state;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return CONVERT_JOB_FAILED;
+
+    return (*x).state;
 }
 
 ;;SETTER
-static fn jobSetStateRaw(ConvertJob *job, ConvertJobState st)
+static fn jobSetStateRaw(ConvertJob job, ConvertJobState st)
 {
-    (*job).state = st;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).state = st;
 }
 
 ;;GETTER
-static f32 jobProgressRaw(const ConvertJob *job)
+static f32 jobProgressRaw(ConvertJob job)
 {
-    return (*job).progress;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return 0.0f;
+
+    return (*x).progress;
 }
 
 ;;SETTER
-static fn jobSetProgressRaw(ConvertJob *job, f32 p)
+static fn jobSetProgressRaw(ConvertJob job, f32 p)
 {
-    (*job).progress = p;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).progress = p;
 }
 
 ;;GETTER
-static volatile bool *jobCancelFlagPtr(ConvertJob *job)
+private volatile bool *jobCancelFlagPtr(ConvertJob job)
 {
-    return &(*job).cancelRequested;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return &(*x).cancelRequested;
 }
 
 ;;GETTER
-static bool jobCancelRequested(const ConvertJob *job)
+static bool jobCancelRequested(ConvertJob job)
 {
-    return (*job).cancelRequested;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return false;
+
+    return (*x).cancelRequested;
 }
 
 ;;SETTER
-static fn jobSetCancelRequested(ConvertJob *job, bool flag)
+static fn jobSetCancelRequested(ConvertJob job, bool flag)
 {
-    (*job).cancelRequested = flag;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).cancelRequested = flag;
 }
 
 ;;GETTER
-static string jobSrcPath(const ConvertJob *job)
+static string jobSrcPath(ConvertJob job)
 {
-    return (string) (*job).srcPath;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return "";
+
+    return (string) (*x).srcPath;
 }
 
 ;;GETTER
-static string jobDstPath(const ConvertJob *job)
+static string jobDstPath(ConvertJob job)
 {
-    return (string) (*job).dstPath;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return "";
+
+    return (string) (*x).dstPath;
 }
 
 ;;GETTER
-static const ConvertOptions *jobOptsPtr(const ConvertJob *job)
+static const ConvertOptions *jobOptsPtr(ConvertJob job)
 {
-    return &(*job).opts;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return &(*x).opts;
 }
 
 ;;GETTER
-static const ConvertPlan *jobPlanPtr(const ConvertJob *job)
+static const ConvertPlan *jobPlanPtr(ConvertJob job)
 {
-    return &(*job).plan;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return &(*x).plan;
 }
 
 ;;GETTER
@@ -157,15 +238,25 @@ static string planReasonOf(const ConvertPlan *p)
 }
 
 ;;GETTER
-static bool jobHasExternalHook(const ConvertJob *job)
+static bool jobHasExternalHook(ConvertJob job)
 {
-    return (*job).hasExternalHook;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return false;
+
+    return (*x).hasExternalHook;
 }
 
 ;;GETTER
-static const ConvertExternalDriver *jobExtHookPtr(const ConvertJob *job)
+static const ConvertExternalDriver *jobExtHookPtr(ConvertJob job)
 {
-    return &(*job).extHook;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return &(*x).extHook;
 }
 
 ;;GETTER
@@ -181,27 +272,47 @@ static any driverContext(const ConvertExternalDriver *d)
 }
 
 ;;GETTER
-static string jobErrorBuf(const ConvertJob *job)
+static string jobErrorBuf(ConvertJob job)
 {
-    return (string) (*job).errorMsg;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return "";
+
+    return (string) (*x).errorMsg;
 }
 
 ;;GETTER
-static utf8 *jobErrorBufMut(ConvertJob *job)
+static utf8 *jobErrorBufMut(ConvertJob job)
 {
-    return (*job).errorMsg;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return (*x).errorMsg;
 }
 
 ;;GETTER
-static utf8 *jobSrcPathMut(ConvertJob *job)
+static utf8 *jobSrcPathMut(ConvertJob job)
 {
-    return (*job).srcPath;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return (*x).srcPath;
 }
 
 ;;GETTER
-static utf8 *jobDstPathMut(ConvertJob *job)
+static utf8 *jobDstPathMut(ConvertJob job)
 {
-    return (*job).dstPath;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return nullptr;
+
+    return (*x).dstPath;
 }
 
 ;;GETTER
@@ -211,23 +322,28 @@ static long timespecNsec(const struct timespec *ts)
 }
 
 ;;SETTER
-static fn jobSetErrorMsg(ConvertJob *job, string msg)
+static fn jobSetErrorMsg(ConvertJob job, string msg)
 {
     snprintf(jobErrorBufMut(job), CONVERT_ERR_CAP, "%s", msg ? msg : "");
 }
 
 ;;SETTER
-static fn jobInitFields(ConvertJob *job, string srcPath, string dstPath,
-                        ConvertOptions opts, ConvertPlan plan,
-                        const ConvertExternalDriver *extHook)
+private fn jobInitFields(ConvertJob job, string srcPath, string dstPath,
+                         ConvertOptions opts, ConvertPlan plan,
+                         const ConvertExternalDriver *extHook)
 {
-    (*job).opts = opts;
-    (*job).plan = plan;
+    ConvertJobData *x = job.pointer;
+
+    if (!x || x == FREED)
+        return;
+
+    (*x).opts = opts;
+    (*x).plan = plan;
     snprintf(jobSrcPathMut(job), CONVERT_PATH_CAP, "%s", srcPath);
     snprintf(jobDstPathMut(job), CONVERT_PATH_CAP, "%s", dstPath);
     if (extHook) {
-        (*job).extHook = *extHook;
-        (*job).hasExternalHook = true;
+        (*x).extHook = *extHook;
+        (*x).hasExternalHook = true;
     }
 }
 
@@ -245,9 +361,11 @@ static fn timespecAddMs(struct timespec *ts, u32 timeoutMs)
 
 static fn convertJobOnProgress(f32 progress, any ud)
 {
-    ConvertJob *job = (ConvertJob*) ud;
-    if (!job)
+    if (!ud)
         return;
+    ConvertJob job;
+    job.id = TYPE_BYTE_ARRAY;
+    job.pointer = (ConvertJobData*) ud;
 
     f32 clamped = progress;
     if (clamped < 0.0f)
@@ -262,9 +380,11 @@ static fn convertJobOnProgress(f32 progress, any ud)
 
 static any convertJobThreadMain(any arg)
 {
-    ConvertJob *job = (ConvertJob*) arg;
-    if (!job)
+    if (!arg)
         return nullptr;
+    ConvertJob job;
+    job.id = TYPE_BYTE_ARRAY;
+    job.pointer = (ConvertJobData*) arg;
 
     pthread_mutex_lock(jobLockPtr(job));
     jobSetStateRaw(job, CONVERT_JOB_RUNNING);
@@ -286,7 +406,7 @@ static any convertJobThreadMain(any arg)
                        jobSrcPath(job),
                        jobDstPath(job),
                        jobOptsPtr(job),
-                       convertJobOnProgress, job,
+                       convertJobOnProgress, job.pointer,
                        jobCancelFlagPtr(job),
                        errBuf, sizeof(errBuf));
         }
@@ -295,14 +415,14 @@ static any convertJobThreadMain(any arg)
         ok = AvfConvert_video(jobSrcPath(job),
                               jobDstPath(job),
                               jobOptsPtr(job), passthrough,
-                              convertJobOnProgress, job,
+                              convertJobOnProgress, job.pointer,
                               jobCancelFlagPtr(job),
                               errBuf, sizeof(errBuf));
     } else if (kind == CONVERT_MEDIA_AUDIO) {
         ok = AvfConvert_audio(jobSrcPath(job),
                               jobDstPath(job),
                               jobOptsPtr(job),
-                              convertJobOnProgress, job,
+                              convertJobOnProgress, job.pointer,
                               jobCancelFlagPtr(job),
                               errBuf, sizeof(errBuf));
     } else {
@@ -328,21 +448,28 @@ static any convertJobThreadMain(any arg)
 }
 
 ;;CONSTRUCTOR
-ConvertJob *ConvertJob_start(string srcPath, string dstPath,
-                             const ConvertOptions *opts,
-                             const ConvertExternalDriver *extHook)
+ConvertJob ConvertJob_start(string srcPath, string dstPath,
+                            const ConvertOptions *opts,
+                            const ConvertExternalDriver *extHook)
 {
+    ConvertJob empty;
+    empty.id = 0u;
+    empty.pointer = nullptr;
+
     if (!srcPath || srcPath[0] == '\0' || !dstPath || dstPath[0] == '\0')
-        return nullptr;
+        return empty;
 
     ConvertPlan plan;
     bool planned = ConvertCaps_probe(srcPath, dstPath, opts, extHook, &plan);
 
-    ConvertJob *job = MemoryArena_alloc(Datamosh_arena(), 0, sizeof(ConvertJob));
-    if (!job)
-        return nullptr;
+    ConvertJobData *data = (ConvertJobData*) MemoryArena_alloc(Datamosh_arena(), TYPE_BYTE_ARRAY, sizeof(ConvertJobData));
+    if (!data)
+        return empty;
 
-    memset(job, 0, sizeof(ConvertJob));
+    memset(data, 0, sizeof(ConvertJobData));
+    ConvertJob job;
+    job.id = TYPE_BYTE_ARRAY;
+    job.pointer = data;
     pthread_mutex_init(jobLockPtr(job), nullptr);
     pthread_cond_init(jobCondPtr(job), nullptr);
     ConvertOptions resolvedOpts = opts ? *opts : ConvertOptions_default();
@@ -355,7 +482,7 @@ ConvertJob *ConvertJob_start(string srcPath, string dstPath,
     }
 
     jobSetStateRaw(job, CONVERT_JOB_PENDING);
-    if (pthread_create(jobThreadPtr(job), nullptr, convertJobThreadMain, job) != 0) {
+    if (pthread_create(jobThreadPtr(job), nullptr, convertJobThreadMain, data) != 0) {
         jobSetStateRaw(job, CONVERT_JOB_FAILED);
         jobSetErrorMsg(job, "failed to spawn conversion worker thread");
         return job;
@@ -365,17 +492,17 @@ ConvertJob *ConvertJob_start(string srcPath, string dstPath,
     return job;
 }
 
-fn ConvertJob_cancel(ConvertJob *job)
+fn ConvertJob_cancel(ConvertJob job)
 {
-    if (!job)
+    if (!job.pointer || job.pointer == FREED)
         return;
 
     jobSetCancelRequested(job, true);
 }
 
-bool ConvertJob_wait(ConvertJob *job, u32 timeoutMs)
+bool ConvertJob_wait(ConvertJob job, u32 timeoutMs)
 {
-    if (!job)
+    if (!job.pointer || job.pointer == FREED)
         return false;
 
     pthread_mutex_lock(jobLockPtr(job));
@@ -416,58 +543,60 @@ fn ConvertJob_destroy(ConvertJob *job)
     if (!job)
         return;
 
-    jobSetCancelRequested(job, true);
-    if (jobThreadStarted(job)) {
-        pthread_join(*jobThreadPtr(job), nullptr);
-        jobSetThreadStarted(job, false);
+    ConvertJob handle = *job;
+    if (!handle.pointer || handle.pointer == FREED)
+        return;
+
+    jobSetCancelRequested(handle, true);
+    if (jobThreadStarted(handle)) {
+        pthread_join(*jobThreadPtr(handle), nullptr);
+        jobSetThreadStarted(handle, false);
     }
 
-    pthread_cond_destroy(jobCondPtr(job));
-    pthread_mutex_destroy(jobLockPtr(job));
-    MemoryArena_free(Datamosh_arena(), job);
+    pthread_cond_destroy(jobCondPtr(handle));
+    pthread_mutex_destroy(jobLockPtr(handle));
+    Object_free(*job);
 }
 
 ;;GETTER
-ConvertJobState ConvertJob_state(const ConvertJob *job)
+ConvertJobState ConvertJob_state(ConvertJob job)
 {
-    if (!job)
+    if (!job.pointer || job.pointer == FREED)
         return CONVERT_JOB_FAILED;
 
-    ConvertJob *mut = (ConvertJob*) job;
-    pthread_mutex_lock(jobLockPtr(mut));
-    ConvertJobState st = jobStateRaw(mut);
-    pthread_mutex_unlock(jobLockPtr(mut));
+    pthread_mutex_lock(jobLockPtr(job));
+    ConvertJobState st = jobStateRaw(job);
+    pthread_mutex_unlock(jobLockPtr(job));
     return st;
 }
 
 ;;GETTER
-f32 ConvertJob_progress(const ConvertJob *job)
+f32 ConvertJob_progress(ConvertJob job)
 {
-    if (!job)
+    if (!job.pointer || job.pointer == FREED)
         return 0.0f;
 
-    ConvertJob *mut = (ConvertJob*) job;
-    pthread_mutex_lock(jobLockPtr(mut));
-    f32 p = jobProgressRaw(mut);
-    pthread_mutex_unlock(jobLockPtr(mut));
+    pthread_mutex_lock(jobLockPtr(job));
+    f32 p = jobProgressRaw(job);
+    pthread_mutex_unlock(jobLockPtr(job));
     return p;
 }
 
 ;;GETTER
-string ConvertJob_error(const ConvertJob *job)
+string ConvertJob_error(ConvertJob job)
 {
-    if (!job)
+    if (!job.pointer || job.pointer == FREED)
         return "";
 
     return jobErrorBuf(job);
 }
 
 ;;GETTER
-ConvertPlan ConvertJob_plan(const ConvertJob *job)
+ConvertPlan ConvertJob_plan(ConvertJob job)
 {
     ConvertPlan empty;
     memset(&empty, 0, sizeof(ConvertPlan));
-    if (!job)
+    if (!job.pointer || job.pointer == FREED)
         return empty;
 
     return *jobPlanPtr(job);

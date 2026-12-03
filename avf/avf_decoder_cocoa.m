@@ -366,10 +366,10 @@ static bool avfRebuildReader(AvfDecoderState *s, u64 startUs)
     return true;
 }
 
-static bool avfReadFrame(any context, MediaArena *arena, MediaFrame *outFrame)
+static bool avfReadFrame(any context, MediaArena arena, MediaFrame *outFrame)
 {
     AvfDecoderState *s = (AvfDecoderState*) context;
-    if (!s || !arena || !outFrame)
+    if (!s || !arena.pointer || arena.pointer == FREED || !outFrame)
         return false;
 
     @autoreleasepool {
@@ -458,11 +458,11 @@ static bool avfReadFrame(any context, MediaArena *arena, MediaFrame *outFrame)
     }
 }
 
-static bool avfReadBacking(any context, Graphics *g, GraphicsBackingImage *outBacking,
+static bool avfReadBacking(any context, Graphics g, GraphicsBackingImage *outBacking,
                            u64 *outPtsUs, u32 *outFrameIndex)
 {
     AvfDecoderState *s = (AvfDecoderState*) context;
-    if (!s || !g || !outBacking)
+    if (!s || !g.pointer || g.pointer == FREED || !outBacking)
         return false;
 
     @autoreleasepool {
@@ -645,38 +645,42 @@ static AVAssetTrack *avfLoadFirstVideoTrack(AVURLAsset *asset)
  * @param path NUL-terminated filesystem path to a video file
  * @return owned VideoDecoder instance, or nullptr on failure
  */
-VideoDecoder *VideoDecoder_avf(string path)
+VideoDecoder VideoDecoder_avf(string path)
 {
+    VideoDecoder empty;
+    empty.id = 0u;
+    empty.pointer = nullptr;
+
     if (!path || path[0] == '\0')
-        return nullptr;
+        return empty;
 
     @autoreleasepool {
         NSString *nsPath = [NSString stringWithUTF8String:path];
         if (!nsPath)
-            return nullptr;
+            return empty;
 
         NSFileManager *fm = [NSFileManager defaultManager];
         BOOL isDir = NO;
         if (![fm fileExistsAtPath:nsPath isDirectory:&isDir] || isDir)
-            return nullptr;
+            return empty;
 
         NSURL *url = [NSURL fileURLWithPath:nsPath];
         if (!url)
-            return nullptr;
+            return empty;
 
         NSDictionary *opts = @{
             AVURLAssetPreferPreciseDurationAndTimingKey: @YES
         };
         AVURLAsset *asset = [[AVURLAsset alloc] initWithURL:url options:opts];
         if (!asset)
-            return nullptr;
+            return empty;
 
         AVAssetTrack *track = avfLoadFirstVideoTrack(asset);
         if (!track) {
 #if !__has_feature(objc_arc)
             [asset release];
 #endif
-            return nullptr;
+            return empty;
         }
 
         CGSize natSize = [track naturalSize];
@@ -684,7 +688,7 @@ VideoDecoder *VideoDecoder_avf(string path)
 #if !__has_feature(objc_arc)
             [asset release];
 #endif
-            return nullptr;
+            return empty;
         }
 
         u32 width = (u32) (natSize.width + 0.5);
@@ -731,7 +735,7 @@ VideoDecoder *VideoDecoder_avf(string path)
 #if !__has_feature(objc_arc)
             [asset release];
 #endif
-            return nullptr;
+            return empty;
         }
 
         memset(state, 0, sizeof(AvfDecoderState));
@@ -744,7 +748,7 @@ VideoDecoder *VideoDecoder_avf(string path)
 
         if (!avfRebuildReader(state, 0u)) {
             avfDestroy(state);
-            return nullptr;
+            return empty;
         }
 
         VideoDecoderDriver drv;
@@ -766,10 +770,10 @@ VideoDecoder *VideoDecoder_avf(string path)
         info.fpsDen = fpsDen;
         info.format = MEDIA_PIXEL_NV12;
 
-        VideoDecoder *dec = VideoDecoder(&drv, &info);
-        if (!dec) {
+        VideoDecoder dec = VideoDecoder(&drv, &info);
+        if (!dec.pointer || dec.pointer == FREED) {
             avfDestroy(state);
-            return nullptr;
+            return empty;
         }
 
         return dec;

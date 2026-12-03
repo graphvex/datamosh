@@ -22,23 +22,23 @@ typedef enum ConvertJobState {
 
 ;;CLASSNAME("ConvertJob")
 
-typedef struct ConvertJob ConvertJob;
+CLASS(ConvertJob);
 
-ConvertJob *ConvertJob_start(string srcPath, string dstPath,
-                             const ConvertOptions *opts,
-                             const ConvertExternalDriver *extHook);
+ConvertJob ConvertJob_start(string srcPath, string dstPath,
+                            const ConvertOptions *opts,
+                            const ConvertExternalDriver *extHook);
 
-fn ConvertJob_cancel(ConvertJob *job);
-bool ConvertJob_wait(ConvertJob *job, u32 timeoutMs);
+fn ConvertJob_cancel(ConvertJob job);
+bool ConvertJob_wait(ConvertJob job, u32 timeoutMs);
 fn ConvertJob_destroy(ConvertJob *job);
 
 ;;GETTER
-ConvertJobState ConvertJob_state(const ConvertJob *job);
+ConvertJobState ConvertJob_state(ConvertJob job);
 ;;GETTER
-f32 ConvertJob_progress(const ConvertJob *job);
+f32 ConvertJob_progress(ConvertJob job);
 ;;GETTER
-string ConvertJob_error(const ConvertJob *job);
+string ConvertJob_error(ConvertJob job);
 ;;GETTER
-ConvertPlan ConvertJob_plan(const ConvertJob *job);
+ConvertPlan ConvertJob_plan(ConvertJob job);
 
 #endif

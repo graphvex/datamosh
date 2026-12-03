@@ -15,7 +15,7 @@
  * VideoStreamInfo info      - cached container/codec stream metadata
  * u32 decodedCount          - monotonic count of decoded frames
  */
-struct VideoDecoder {
+struct VideoDecoderData {
     VideoDecoderDriver driver;
     VideoStreamInfo info;
     u32 decodedCount;

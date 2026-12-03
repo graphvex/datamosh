@@ -27,7 +27,7 @@
  * Internal state for VideoStream.
  *
  * MediaPool *mediaPool                    - owned standalone guard-paged media pool
- * MediaArena *mediaArenas[2]              - owned double-buffered published CPU arenas
+ * MediaArena mediaArenas[2]              - owned double-buffered published CPU arenas
  * MediaArena *stagingArena                - owned private decode-ahead CPU arena (decode thread only)
  * VideoDecoder *decoder                   - owned active backend video decoder
  * VideoStreamInfo info                    - cached stream metadata
@@ -71,14 +71,14 @@
  * u64 pendingSeekUs                       - latest coalesced seek target in microseconds
  * u64 fastForwardFrames                   - count of frames decoded via fast-forward scrub
  */
-struct VideoStream {
-    MediaPool *mediaPool;
-    MediaArena *mediaArenas[VIDEO_STREAM_SLOT_COUNT];
-    MediaArena *stagingArena;
-    VideoDecoder *decoder;
+struct VideoStreamData {
+    MediaPool mediaPool;
+    MediaArena mediaArenas[VIDEO_STREAM_SLOT_COUNT];
+    MediaArena stagingArena;
+    VideoDecoder decoder;
     VideoStreamInfo info;
-    Graphics *graphics;
-    ImageArena *uploadArena;
+    Graphics graphics;
+    ImageArena uploadArena;
     GraphicsBackingImage backingSlots[VIDEO_STREAM_SLOT_COUNT];
     GraphicsImage uploadSlots[VIDEO_STREAM_SLOT_COUNT];
     MediaFrame mediaSlots[VIDEO_STREAM_SLOT_COUNT];
@@ -99,7 +99,7 @@ struct VideoStream {
     any onFrameReadyUd;
     thread decodeThread;
     vthread gpuThread;
-    Timer *timer;
+    Timer timer;
     pthread_mutex_t lock;
     pthread_cond_t cond;
     bool threadRunning;

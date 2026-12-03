@@ -12,8 +12,8 @@
 #include "nio/media_pool.h"
 
 MemoryArena *Datamosh_arena();
-MediaPool *Datamosh_mediaPool();
-MediaArena *Datamosh_mediaArena();
+MediaPool Datamosh_mediaPool();
+MediaArena Datamosh_mediaArena();
 fn Datamosh_shutdown();
 
 #endif

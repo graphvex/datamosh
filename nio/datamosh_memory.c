@@ -21,45 +21,50 @@
  * ============================================================================
  */
 
-static MemoryArena *s_datamoshArena = nullptr;
-static MediaPool *s_mediaPool = nullptr;
-static MediaArena *s_mediaArena = nullptr;
+private MemoryArena *s_datamoshArena = nullptr;
+private MediaPool s_mediaPool = { 0u, nullptr };
+private MediaArena s_mediaArena = { 0u, nullptr };
 
 /** Lazily create and return datamosh's metadata MemoryArena. */
-MemoryArena *Datamosh_arena() {
-    if (s_datamoshArena == nullptr)
+MemoryArena *Datamosh_arena()
+{
+    if (!s_datamoshArena)
         s_datamoshArena = MemoryArena();
+
     return s_datamoshArena;
 }
 
 /** Lazily create and return datamosh's standalone guard-paged MediaPool. */
-MediaPool *Datamosh_mediaPool() {
-    if (s_mediaPool == nullptr)
+MediaPool Datamosh_mediaPool()
+{
+    if (!s_mediaPool.pointer || s_mediaPool.pointer == FREED)
         s_mediaPool = MediaPool(MEDIA_POOL_DEFAULT_BYTES);
+
     return s_mediaPool;
 }
 
 /** Lazily create and return datamosh's default MediaArena. */
-MediaArena *Datamosh_mediaArena() {
-    if (s_mediaArena == nullptr) {
-        MediaPool *pool = Datamosh_mediaPool();
-        if (pool != nullptr)
+MediaArena Datamosh_mediaArena()
+{
+    if (!s_mediaArena.pointer || s_mediaArena.pointer == FREED) {
+        MediaPool pool = Datamosh_mediaPool();
+        if (pool.pointer && pool.pointer != FREED)
             s_mediaArena = MediaArena(pool);
     }
+
     return s_mediaArena;
 }
 
 /** Destroy datamosh's standalone MediaArena, MediaPool, and metadata arena. */
-fn Datamosh_shutdown() {
-    if (s_mediaArena != nullptr) {
-        MediaArena_destroy(s_mediaArena);
-        s_mediaArena = nullptr;
-    }
-    if (s_mediaPool != nullptr) {
-        MediaPool_destroy(s_mediaPool);
-        s_mediaPool = nullptr;
-    }
-    if (s_datamoshArena != nullptr) {
+fn Datamosh_shutdown()
+{
+    if (s_mediaArena.pointer && s_mediaArena.pointer != FREED)
+        MediaArena_destroy(&s_mediaArena);
+
+    if (s_mediaPool.pointer && s_mediaPool.pointer != FREED)
+        MediaPool_destroy(&s_mediaPool);
+
+    if (s_datamoshArena) {
         MemoryArena_destroy(s_datamoshArena);
         s_datamoshArena = nullptr;
     }

@@ -49,33 +49,34 @@ typedef struct VideoStreamInfo {
 typedef struct VideoDecoderDriver {
     string name;
     any context;
-    bool (*readFrame)(any context, MediaArena *arena, MediaFrame *outFrame);
-    bool (*readBacking)(any context, Graphics *g, GraphicsBackingImage *outBacking,
+    bool (*readFrame)(any context, MediaArena arena, MediaFrame *outFrame);
+    bool (*readBacking)(any context, Graphics g, GraphicsBackingImage *outBacking,
                         u64 *outPtsUs, u32 *outFrameIndex);
     bool (*seekUs)(any context, u64 targetUs);
     fn (*destroyContext)(any context);
 } VideoDecoderDriver;
 
-typedef struct VideoDecoder VideoDecoder;
+;;CLASSNAME("VideoDecoder")
+CLASS(VideoDecoder);
 
-VideoDecoder *VideoDecoder_2(const VideoDecoderDriver *driver, const VideoStreamInfo *info);
+VideoDecoder VideoDecoder_2(const VideoDecoderDriver *driver, const VideoStreamInfo *info);
 #define VideoDecoder(...) CONSTRUCTOR_DISPATCH(VideoDecoder, __VA_ARGS__)
 
-VideoDecoder *VideoDecoder_synthetic(u32 width, u32 height, u32 fps, u32 frameCount);
+VideoDecoder VideoDecoder_synthetic(u32 width, u32 height, u32 fps, u32 frameCount);
 
 fn VideoDecoder_destroy(VideoDecoder *decoder);
-bool VideoDecoder_supportsBacking(const VideoDecoder *decoder);
-bool VideoDecoder_readFrame(VideoDecoder *decoder, MediaArena *arena, MediaFrame *outFrame);
-bool VideoDecoder_readBacking(VideoDecoder *decoder, Graphics *g,
+bool VideoDecoder_supportsBacking(VideoDecoder decoder);
+bool VideoDecoder_readFrame(VideoDecoder decoder, MediaArena arena, MediaFrame *outFrame);
+bool VideoDecoder_readBacking(VideoDecoder decoder, Graphics g,
                               GraphicsBackingImage *outBacking,
                               u64 *outPtsUs, u32 *outFrameIndex);
-bool VideoDecoder_seekUs(VideoDecoder *decoder, u64 targetUs);
+bool VideoDecoder_seekUs(VideoDecoder decoder, u64 targetUs);
 
 ;;GETTER
-string VideoDecoder_driverName(const VideoDecoder *decoder);
+string VideoDecoder_driverName(VideoDecoder decoder);
 ;;GETTER
-VideoStreamInfo VideoDecoder_streamInfo(const VideoDecoder *decoder);
+VideoStreamInfo VideoDecoder_streamInfo(VideoDecoder decoder);
 ;;GETTER
-u32 VideoDecoder_decodedCount(const VideoDecoder *decoder);
+u32 VideoDecoder_decodedCount(VideoDecoder decoder);
 
 #endif

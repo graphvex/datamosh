@@ -10,7 +10,7 @@
 #define CONVERT_PATH_CAP 1024u
 #define CONVERT_ERR_CAP  256u
 
-typedef struct ConvertJob {
+struct ConvertJobData {
     pthread_t thread;
     pthread_mutex_t lock;
     pthread_cond_t doneCond;
@@ -25,6 +25,6 @@ typedef struct ConvertJob {
     utf8 srcPath[CONVERT_PATH_CAP];
     utf8 dstPath[CONVERT_PATH_CAP];
     utf8 errorMsg[CONVERT_ERR_CAP];
-} ConvertJob;
+};
 
 #endif

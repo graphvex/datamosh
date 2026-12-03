@@ -1,4 +1,5 @@
 #include "vex.h"
+#include "re/type/re_type.h"
 #include "decode/video_decoder_internal.h"
 #include "nio/datamosh_memory.h"
 
@@ -49,41 +50,49 @@
  */
 
 ;;GETTER
-static VideoDecoderDriver VideoDecoder_driverField(const VideoDecoder *d)
+private VideoDecoderDriver VideoDecoder_driverField(VideoDecoder d)
 {
     VideoDecoderDriver empty;
     memset(&empty, 0, sizeof(empty));
-    if (!d)
+    VideoDecoderData *x = d.pointer;
+
+    if (!x || x == FREED)
         return empty;
 
-    return (*d).driver;
+    return (*x).driver;
 }
 
 ;;SETTER
-static fn VideoDecoder_setDriverField(VideoDecoder *d, VideoDecoderDriver v)
+private fn VideoDecoder_setDriverField(VideoDecoder d, VideoDecoderDriver v)
 {
-    if (!d)
+    VideoDecoderData *x = d.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*d).driver = v;
+    (*x).driver = v;
 }
 
 ;;SETTER
-static fn VideoDecoder_setInfoField(VideoDecoder *d, VideoStreamInfo v)
+private fn VideoDecoder_setInfoField(VideoDecoder d, VideoStreamInfo v)
 {
-    if (!d)
+    VideoDecoderData *x = d.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*d).info = v;
+    (*x).info = v;
 }
 
 ;;SETTER
-static fn VideoDecoder_setDecodedCountField(VideoDecoder *d, u32 c)
+private fn VideoDecoder_setDecodedCountField(VideoDecoder d, u32 c)
 {
-    if (!d)
+    VideoDecoderData *x = d.pointer;
+
+    if (!x || x == FREED)
         return;
 
-    (*d).decodedCount = c;
+    (*x).decodedCount = c;
 }
 
 ;;GETTER
@@ -153,10 +162,10 @@ static fn Synth_setFields(SyntheticVideoState *s, u32 w, u32 h, u32 fps, u32 tot
     (*s).nextFrame = 0u;
 }
 
-static bool synthReadFrame(any context, MediaArena *arena, MediaFrame *outFrame)
+private bool synthReadFrame(any context, MediaArena arena, MediaFrame *outFrame)
 {
     SyntheticVideoState *s = (SyntheticVideoState*) context;
-    if (!s || !arena || !outFrame)
+    if (!s || !arena.pointer || arena.pointer == FREED || !outFrame)
         return false;
 
     u32 idx = Synth_nextFrame(s);
@@ -226,16 +235,23 @@ static bool VideoDecoderDriver_hasReadFrame(const VideoDecoderDriver *driver)
  * @param info   stream metadata
  * @return owned VideoDecoder pointer, or nullptr on failure
  */
-VideoDecoder *VideoDecoder_2(const VideoDecoderDriver *driver, const VideoStreamInfo *info)
+VideoDecoder VideoDecoder_2(const VideoDecoderDriver *driver, const VideoStreamInfo *info)
 {
+    VideoDecoder empty;
+    empty.id = 0u;
+    empty.pointer = nullptr;
+
     if (!VideoDecoderDriver_hasReadFrame(driver))
-        return nullptr;
+        return empty;
 
-    VideoDecoder *dec = (VideoDecoder*) MemoryArena_alloc(Datamosh_arena(), 0, sizeof(VideoDecoder));
-    if (!dec)
-        return nullptr;
+    VideoDecoderData *data = (VideoDecoderData*) MemoryArena_alloc(Datamosh_arena(), TYPE_BYTE_ARRAY, sizeof(VideoDecoderData));
+    if (!data)
+        return empty;
 
-    memset(dec, 0, sizeof(VideoDecoder));
+    memset(data, 0, sizeof(VideoDecoderData));
+    VideoDecoder dec;
+    dec.id = TYPE_BYTE_ARRAY;
+    dec.pointer = data;
     VideoDecoder_setDriverField(dec, *driver);
     if (info)
         VideoDecoder_setInfoField(dec, *info);
@@ -254,16 +270,20 @@ VideoDecoder *VideoDecoder_2(const VideoDecoderDriver *driver, const VideoStream
  * @param frameCount total frames in synthetic stream
  * @return owned VideoDecoder pointer, or nullptr on failure
  */
-VideoDecoder *VideoDecoder_synthetic(u32 width, u32 height, u32 fps, u32 frameCount)
+VideoDecoder VideoDecoder_synthetic(u32 width, u32 height, u32 fps, u32 frameCount)
 {
+    VideoDecoder empty;
+    empty.id = 0u;
+    empty.pointer = nullptr;
+
     if (width == 0u || height == 0u || frameCount == 0u)
-        return nullptr;
+        return empty;
 
     u32 safeFps = fps > 0u ? fps : 30u;
     SyntheticVideoState *state = (SyntheticVideoState*) MemoryArena_alloc(
         Datamosh_arena(), 0, sizeof(SyntheticVideoState));
     if (!state)
-        return nullptr;
+        return empty;
 
     Synth_setFields(state, width, height, safeFps, frameCount);
 
@@ -285,8 +305,8 @@ VideoDecoder *VideoDecoder_synthetic(u32 width, u32 height, u32 fps, u32 frameCo
     info.fpsDen = 1u;
     info.format = MEDIA_PIXEL_RGBA8;
 
-    VideoDecoder *dec = VideoDecoder(&drv, &info);
-    if (!dec)
+    VideoDecoder dec = VideoDecoder(&drv, &info);
+    if (!dec.pointer || dec.pointer == FREED)
         synthDestroy(state);
 
     return dec;
@@ -298,25 +318,29 @@ fn VideoDecoder_destroy(VideoDecoder *decoder)
     if (!decoder)
         return;
 
-    VideoDecoderDriver drv = VideoDecoder_driverField(decoder);
+    VideoDecoder handle = *decoder;
+    if (!handle.pointer || handle.pointer == FREED)
+        return;
+
+    VideoDecoderDriver drv = VideoDecoder_driverField(handle);
     if (drv.destroyContext)
         drv.destroyContext(drv.context);
 
-    MemoryArena_free(Datamosh_arena(), decoder);
+    Object_free(*decoder);
 }
 
-bool VideoDecoder_supportsBacking(const VideoDecoder *decoder)
+bool VideoDecoder_supportsBacking(VideoDecoder decoder)
 {
-    if (!decoder)
+    if (!decoder.pointer || decoder.pointer == FREED)
         return false;
 
     VideoDecoderDriver drv = VideoDecoder_driverField(decoder);
     return drv.readBacking != nullptr;
 }
 
-bool VideoDecoder_readFrame(VideoDecoder *decoder, MediaArena *arena, MediaFrame *outFrame)
+bool VideoDecoder_readFrame(VideoDecoder decoder, MediaArena arena, MediaFrame *outFrame)
 {
-    if (!decoder || !arena || !outFrame)
+    if (!decoder.pointer || decoder.pointer == FREED || !arena.pointer || arena.pointer == FREED || !outFrame)
         return false;
 
     VideoDecoderDriver drv = VideoDecoder_driverField(decoder);
@@ -327,11 +351,11 @@ bool VideoDecoder_readFrame(VideoDecoder *decoder, MediaArena *arena, MediaFrame
     return true;
 }
 
-bool VideoDecoder_readBacking(VideoDecoder *decoder, Graphics *g,
+bool VideoDecoder_readBacking(VideoDecoder decoder, Graphics g,
                               GraphicsBackingImage *outBacking,
                               u64 *outPtsUs, u32 *outFrameIndex)
 {
-    if (!decoder || !g || !outBacking)
+    if (!decoder.pointer || decoder.pointer == FREED || !g.pointer || g.pointer == FREED || !outBacking)
         return false;
 
     VideoDecoderDriver drv = VideoDecoder_driverField(decoder);
@@ -345,9 +369,9 @@ bool VideoDecoder_readBacking(VideoDecoder *decoder, Graphics *g,
     return true;
 }
 
-bool VideoDecoder_seekUs(VideoDecoder *decoder, u64 targetUs)
+bool VideoDecoder_seekUs(VideoDecoder decoder, u64 targetUs)
 {
-    if (!decoder)
+    if (!decoder.pointer || decoder.pointer == FREED)
         return false;
 
     VideoDecoderDriver drv = VideoDecoder_driverField(decoder);
@@ -358,28 +382,32 @@ bool VideoDecoder_seekUs(VideoDecoder *decoder, u64 targetUs)
 }
 
 ;;GETTER
-string VideoDecoder_driverName(const VideoDecoder *decoder)
+string VideoDecoder_driverName(VideoDecoder decoder)
 {
     VideoDecoderDriver drv = VideoDecoder_driverField(decoder);
     return drv.name ? drv.name : "unknown";
 }
 
 ;;GETTER
-VideoStreamInfo VideoDecoder_streamInfo(const VideoDecoder *decoder)
+VideoStreamInfo VideoDecoder_streamInfo(VideoDecoder decoder)
 {
     VideoStreamInfo empty;
     memset(&empty, 0, sizeof(empty));
-    if (!decoder)
+    VideoDecoderData *x = decoder.pointer;
+
+    if (!x || x == FREED)
         return empty;
 
-    return (*decoder).info;
+    return (*x).info;
 }
 
 ;;GETTER
-u32 VideoDecoder_decodedCount(const VideoDecoder *decoder)
+u32 VideoDecoder_decodedCount(VideoDecoder decoder)
 {
-    if (!decoder)
+    VideoDecoderData *x = decoder.pointer;
+
+    if (!x || x == FREED)
         return 0u;
 
-    return (*decoder).decodedCount;
+    return (*x).decodedCount;
 }

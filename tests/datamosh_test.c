@@ -16,10 +16,10 @@
 static u32 s_mockBackingNextFrame = 0u;
 static constexpr u32 MOCK_BACKING_TOTAL = 60u;
 
-static bool mockBackingReadFrame(any context, MediaArena *arena, MediaFrame *outFrame)
+static bool mockBackingReadFrame(any context, MediaArena arena, MediaFrame *outFrame)
 {
     (discard) context;
-    if (!arena || !outFrame || s_mockBackingNextFrame >= MOCK_BACKING_TOTAL)
+    if (!arena.pointer || arena.pointer == FREED || !outFrame || s_mockBackingNextFrame >= MOCK_BACKING_TOTAL)
         return false;
 
     u32 idx = s_mockBackingNextFrame++;
@@ -32,12 +32,12 @@ static bool mockBackingReadFrame(any context, MediaArena *arena, MediaFrame *out
     return true;
 }
 
-static bool mockBackingReadBacking(any context, Graphics *g,
+static bool mockBackingReadBacking(any context, Graphics g,
                                    GraphicsBackingImage *outBacking,
                                    u64 *outPtsUs, u32 *outFrameIndex)
 {
     (discard) context;
-    if (!g || !outBacking || s_mockBackingNextFrame >= MOCK_BACKING_TOTAL)
+    if (!g.pointer || g.pointer == FREED || !outBacking || s_mockBackingNextFrame >= MOCK_BACKING_TOTAL)
         return false;
 
     u32 idx = s_mockBackingNextFrame++;
@@ -69,10 +69,10 @@ static bool mockBackingSeekUs(any context, u64 targetUs)
 static fn testVideoStreamZeroCopyBacking()
 {
     s_mockBackingNextFrame = 0u;
-    ImagePool *imgPool = ImagePool(4u * 1024u * 1024u);
-    assert(imgPool != nullptr);
-    Graphics *g = Graphics(imgPool);
-    assert(g != nullptr);
+    ImagePool imgPool = ImagePool(4u * 1024u * 1024u);
+    assert(imgPool.pointer != nullptr);
+    Graphics g = Graphics(imgPool);
+    assert(g.pointer != nullptr);
 
     VideoDecoderDriver drv;
     memset(&drv, 0, sizeof(drv));
@@ -91,13 +91,14 @@ static fn testVideoStreamZeroCopyBacking()
     info.fpsDen = 1u;
     info.format = MEDIA_PIXEL_NV12;
 
-    VideoDecoder *dec = VideoDecoder(&drv, &info);
-    assert(dec != nullptr);
+    VideoDecoder dec = VideoDecoder(&drv, &info);
+    assert(dec.pointer != nullptr);
     assert(VideoDecoder_supportsBacking(dec));
 
-    VideoStream *stream = VideoStream();
-    assert(stream != nullptr);
-    VideoStream_bindGraphics(stream, g, nullptr);
+    VideoStream stream = VideoStream();
+    assert(stream.pointer != nullptr);
+    ImageArena noArena = { 0u, nullptr };
+    VideoStream_bindGraphics(stream, g, noArena);
     assert(VideoStream_openDecoder(stream, dec));
 
     if (Graphics_supportsDirectSurface(g)) {
@@ -130,9 +131,9 @@ static fn testVideoStreamZeroCopyBacking()
         VideoStream_releaseImage(stream, img1);
     }
 
-    VideoStream_destroy(stream);
-    Graphics_destroy(g);
-    ImagePool_destroy(imgPool);
+    VideoStream_destroy(&stream);
+    Graphics_destroy(&g);
+    ImagePool_destroy(&imgPool);
 }
 
 static fn sleepMs(u32 ms)
@@ -145,16 +146,16 @@ static fn sleepMs(u32 ms)
 
 static fn testMediaPoolAndDecoder()
 {
-    MediaPool *pool = MediaPool(4u * 1024u * 1024u);
-    assert(pool != nullptr);
+    MediaPool pool = MediaPool(4u * 1024u * 1024u);
+    assert(pool.pointer != nullptr);
     assert(MediaPool_capacityBytes(pool) >= 4u * 1024u * 1024u);
 
-    MediaArena *arena = MediaArena(pool, 1024u * 1024u);
-    assert(arena != nullptr);
+    MediaArena arena = MediaArena(pool, 1024u * 1024u);
+    assert(arena.pointer != nullptr);
     assert(MediaArena_capacityBytes(arena) == 1024u * 1024u);
 
-    VideoDecoder *dec = VideoDecoder_synthetic(64u, 32u, 60u, 10u);
-    assert(dec != nullptr);
+    VideoDecoder dec = VideoDecoder_synthetic(64u, 32u, 60u, 10u);
+    assert(dec.pointer != nullptr);
     assert(!VideoDecoder_supportsBacking(dec));
     VideoStreamInfo info = VideoDecoder_streamInfo(dec);
     assert(info.width == 64u && info.height == 32u && info.fpsNum == 60u);
@@ -182,14 +183,14 @@ static fn testMediaPoolAndDecoder()
     assert(fSeek.frameIndex == 3u);
     assert(fSeek.data == f0.data);
 
-    VideoDecoder_destroy(dec);
-    MediaArena_destroy(arena);
-    MediaPool_destroy(pool);
+    VideoDecoder_destroy(&dec);
+    MediaArena_destroy(&arena);
+    MediaPool_destroy(&pool);
 
-    VideoDecoder *missingNull = VideoDecoder_avf(nullptr);
-    assert(missingNull == nullptr);
-    VideoDecoder *missingFile = VideoDecoder_avf("/nonexistent/datamosh/missing_clip.mp4");
-    assert(missingFile == nullptr);
+    VideoDecoder missingNull = VideoDecoder_avf(nullptr);
+    assert(missingNull.pointer == nullptr);
+    VideoDecoder missingFile = VideoDecoder_avf("/nonexistent/datamosh/missing_clip.mp4");
+    assert(missingFile.pointer == nullptr);
 }
 
 static u32 s_frameReadyNotifications = 0u;
@@ -203,15 +204,15 @@ static fn onTestFrameReady(any ud)
 static fn testVideoStreamAndFastForward()
 {
     __atomic_store_n(&s_frameReadyNotifications, 0u, __ATOMIC_RELAXED);
-    ImagePool *imgPool = ImagePool(4u * 1024u * 1024u);
-    assert(imgPool != nullptr);
-    Graphics *g = Graphics(imgPool);
-    assert(g != nullptr);
-    ImageArena *uploadArena = ImageArena(imgPool, IMAGE_MEMORY_SHARED, 0u);
-    assert(uploadArena != nullptr);
+    ImagePool imgPool = ImagePool(4u * 1024u * 1024u);
+    assert(imgPool.pointer != nullptr);
+    Graphics g = Graphics(imgPool);
+    assert(g.pointer != nullptr);
+    ImageArena uploadArena = ImageArena(imgPool, IMAGE_MEMORY_SHARED, 0u);
+    assert(uploadArena.pointer != nullptr);
 
-    VideoStream *stream = VideoStream();
-    assert(stream != nullptr);
+    VideoStream stream = VideoStream();
+    assert(stream.pointer != nullptr);
     VideoStream_setOnFrameReady(stream, onTestFrameReady, nullptr);
     VideoStream_bindGraphics(stream, g, uploadArena);
     assert(VideoStream_openSynthetic(stream, 64u, 32u, 30u, 90u));
@@ -282,10 +283,10 @@ static fn testVideoStreamAndFastForward()
     assert(Image_width(hdImg) == 1920u && Image_height(hdImg) == 1080u);
     VideoStream_releaseImage(stream, hdImg);
 
-    VideoStream_destroy(stream);
-    ImageArena_destroy(uploadArena);
-    Graphics_destroy(g);
-    ImagePool_destroy(imgPool);
+    VideoStream_destroy(&stream);
+    ImageArena_destroy(&uploadArena);
+    Graphics_destroy(&g);
+    ImagePool_destroy(&imgPool);
 }
 
 i32 main()
